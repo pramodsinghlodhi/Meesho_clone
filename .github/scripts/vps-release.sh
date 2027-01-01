@@ -48,5 +48,5 @@ for ((attempt = 1; attempt <= 15; attempt++)); do
 done
 
 echo "Release readiness check failed. Backend and frontend logs follow." >&2
-docker compose logs --tail=80 backend frontend >&2 || true
+docker compose logs --tail=80 backend frontend frontend-ssr >&2 || true
 exit 1
