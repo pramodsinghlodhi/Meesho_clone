@@ -239,8 +239,17 @@ export default function DropshipperWholesaleCatalog() {
   const [selectedProductIds, setSelectedProductIds] = useState([]);
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
   const [addingToShopId, setAddingToShopId] = useState(null);
+  const [addToShopModalProduct, setAddToShopModalProduct] = useState(null);
+  const [selectedDeliveryMode, setSelectedDeliveryMode] = useState('PLATFORM_DELIVER');
 
-  const handleAddToMyShop = async (product) => {
+  const handleOpenAddToMyShop = (product) => {
+    if (!product?.id) return;
+    setAddToShopModalProduct(product);
+    setSelectedDeliveryMode('PLATFORM_DELIVER');
+  };
+
+  const handleConfirmAddToMyShop = async () => {
+    const product = addToShopModalProduct;
     if (!product?.id) return;
     const marginData = computeProductMargins(product);
     setAddingToShopId(product.id);
@@ -248,10 +257,14 @@ export default function DropshipperWholesaleCatalog() {
       const res = await addDropshipperShopProductApi({
         productId: product.id,
         sellingPrice: marginData.selling,
+        deliveryMode: selectedDeliveryMode,
       });
       if (res?.success !== false) {
+        setAddToShopModalProduct(null);
         toast.success('Added to your hosted shop!', {
-          description: `Listed at ₹${marginData.selling.toLocaleString('en-IN')}.`,
+          description: `Listed at ₹${marginData.selling.toLocaleString('en-IN')} (${
+            selectedDeliveryMode === 'SELF_DELIVER' ? 'Self Delivery' : 'Platform Logistics'
+          }).`,
           action: {
             label: 'Manage Shop',
             onClick: () => navigate('/dropshipper-shop'),
@@ -266,6 +279,7 @@ export default function DropshipperWholesaleCatalog() {
       const msg = err?.response?.data?.message || 'Could not add product to your shop.';
 
       if (status === 403 && (code === 'QUOTA_EXCEEDED' || code === 'PLAN_EXPIRED')) {
+        setAddToShopModalProduct(null);
         const result = await Swal.fire({
           title: code === 'PLAN_EXPIRED' ? 'Subscription Plan Expired' : 'Product Quota Reached',
           text:
@@ -1042,7 +1056,7 @@ export default function DropshipperWholesaleCatalog() {
                     <button
                       type="button"
                       disabled={addingToShopId === p.id}
-                      onClick={() => handleAddToMyShop(p)}
+                      onClick={() => handleOpenAddToMyShop(p)}
                       className="w-full py-2 px-2 rounded-xl bg-pink-50 hover:bg-pink-100 text-[#b7004d] border border-pink-200 text-[11px] font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60"
                       title="Add this product to your hosted public storefront"
                     >
@@ -1522,6 +1536,133 @@ export default function DropshipperWholesaleCatalog() {
             >
               Clear
             </button>
+          </div>
+        )}
+
+        {/* ======================================================== */}
+        {/* MODAL 4: ADD TO MY SHOP (DELIVERY MODE SELECTOR) */}
+        {/* ======================================================== */}
+        {addToShopModalProduct && (
+          <div
+            className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-6 bg-black/60 backdrop-blur-xs"
+            onClick={() => !addingToShopId && setAddToShopModalProduct(null)}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="bg-white rounded-2xl sm:rounded-3xl max-w-md w-full overflow-hidden shadow-2xl border border-pink-100 animate-in zoom-in-95 duration-150"
+            >
+              <div className="px-5 py-4 border-b border-gray-100 flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <div className="p-2 rounded-xl bg-pink-50 text-[#b7004d]">
+                    <Store className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-bold text-gray-900">Add to My Shop</h3>
+                    <p className="text-[11px] text-gray-500">Choose how this product will be delivered</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={Boolean(addingToShopId)}
+                  onClick={() => setAddToShopModalProduct(null)}
+                  className="p-1 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-5 space-y-4">
+                <div className="flex items-center gap-3 p-3 rounded-2xl bg-gray-50 border border-gray-100">
+                  <img
+                    src={
+                      Array.isArray(addToShopModalProduct.images)
+                        ? addToShopModalProduct.images[0]
+                        : addToShopModalProduct.images || '/placeholder.png'
+                    }
+                    alt=""
+                    className="w-12 h-12 object-cover rounded-xl shrink-0"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs font-bold text-gray-800 truncate">
+                      {addToShopModalProduct.title || addToShopModalProduct.name}
+                    </p>
+                    <p className="text-[11px] text-gray-500 mt-0.5">
+                      Store Selling Price:{' '}
+                      <strong className="text-[#b7004d]">
+                        ₹{computeProductMargins(addToShopModalProduct).selling.toLocaleString('en-IN')}
+                      </strong>
+                    </p>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <label className="block text-xs font-bold text-gray-700">Delivery Mode</label>
+                  <div className="space-y-2">
+                    {[
+                      {
+                        value: 'PLATFORM_DELIVER',
+                        title: 'Platform Logistics Delivers',
+                        desc: 'MShoppy handles supplier pickup, shipping labels & delivery.',
+                      },
+                      {
+                        value: 'SELF_DELIVER',
+                        title: 'Self Delivery (Own Courier)',
+                        desc: 'You manage shipping and fulfillment with your own courier.',
+                      },
+                    ].map((opt) => {
+                      const active = selectedDeliveryMode === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          onClick={() => setSelectedDeliveryMode(opt.value)}
+                          className={`w-full p-3 rounded-2xl border text-left transition-all cursor-pointer flex items-start gap-2.5 ${
+                            active
+                              ? 'border-[#b7004d] bg-pink-50/50 ring-1 ring-[#b7004d]'
+                              : 'border-gray-200 hover:bg-gray-50'
+                          }`}
+                        >
+                          <Truck className={`w-4 h-4 mt-0.5 shrink-0 ${active ? 'text-[#b7004d]' : 'text-gray-400'}`} />
+                          <div>
+                            <span className="block text-xs font-bold text-gray-900">{opt.title}</span>
+                            <span className="block text-[11px] text-gray-500 mt-0.5">{opt.desc}</span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              <div className="px-5 py-3.5 bg-gray-50 border-t border-gray-100 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={Boolean(addingToShopId)}
+                  onClick={() => setAddToShopModalProduct(null)}
+                  className="px-4 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-xs font-bold text-gray-700 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={Boolean(addingToShopId)}
+                  onClick={handleConfirmAddToMyShop}
+                  className="px-5 py-2 rounded-xl bg-[#b7004d] hover:bg-[#96003f] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                >
+                  {addingToShopId ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>Adding...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Store className="w-3.5 h-3.5" />
+                      <span>Confirm & Add to Shop</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
           </div>
         )}
 

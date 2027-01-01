@@ -7,7 +7,7 @@ import {
   sendOrderOutForDeliveryEmail
 } from '../../utils/emailTemplates.js';
 import { uploadBase64ToSupabase, uploadFileToSupabase } from '../../services/supabaseStorage.service.js';
-import { generateOrderPdf, generateBatchShippingLabelsPdf } from '../../services/invoicePdf.service.js';
+import { generateOrderPdf, generateBatchShippingLabelsPdf, generatePackingSlipPdf } from '../../services/invoicePdf.service.js';
 import { ensureOrderAwb } from '../../utils/awbTracking.util.js';
 import {
   logStoreStaffAction,
@@ -274,6 +274,7 @@ export const addProduct = async (req, res, next) => {
       thicknesses,
       stock,
       sku,
+      barcode,
       variants,
       videoUrl,
       videoType,
@@ -282,19 +283,31 @@ export const addProduct = async (req, res, next) => {
       supplierName = supplierProfile.storeName || supplierProfile.fullName || 'Verified Supplier',
     } = req.body;
 
-    if (!title || !price) {
+    if (!title || price === undefined || price === null || price === '') {
       return res.status(400).json({
         success: false,
         message: 'Product title and price are required!',
       });
     }
 
-    const priceNum = parseFloat(price);
-    if (isNaN(priceNum) || priceNum <= 0) {
+    const priceNum = Number(price);
+    if (!Number.isFinite(priceNum) || priceNum <= 0) {
       return res.status(400).json({
         success: false,
         message: 'Valid positive product price is required!',
       });
+    }
+
+    let validatedStock = 50;
+    if (stock !== undefined && stock !== null && stock !== '') {
+      const stockNum = Number(stock);
+      if (!Number.isInteger(stockNum) || stockNum < 0) {
+        return res.status(400).json({
+          success: false,
+          message: 'Stock must be a non-negative integer!',
+        });
+      }
+      validatedStock = stockNum;
     }
 
     // Determine category slug
@@ -445,7 +458,7 @@ export const addProduct = async (req, res, next) => {
     }));
 
     // If variants exist, calculate total stock as sum of variants unless explicitly overridden
-    let finalStock = stock !== undefined && stock !== null && stock !== '' ? parseInt(stock, 10) : 50;
+    let finalStock = validatedStock;
     if (parsedVariants.length > 0) {
       finalStock = parsedVariants.reduce((sum, v) => sum + (parseInt(v.stock, 10) || 0), 0);
     }
@@ -479,6 +492,7 @@ export const addProduct = async (req, res, next) => {
         thickness: parsedThickness,
         thicknesses: parsedThicknesses,
         sku: (sku || '').trim() || null,
+        barcode: typeof barcode === 'string' && barcode.trim() ? barcode.trim() : (barcode ? String(barcode).trim() || null : null),
         variants: parsedVariants,
         specifications: parsedSpecifications,
         videoUrl: (videoUrl || '').trim() || null,
@@ -505,6 +519,12 @@ export const addProduct = async (req, res, next) => {
       isUnderReview: true,
     });
   } catch (error) {
+    if (error?.code === 'P2002') {
+      return res.status(409).json({
+        success: false,
+        message: 'A product with this barcode already exists.',
+      });
+    }
     console.error('Error in addProduct:', error);
     return res.status(500).json({
       success: false,
@@ -542,11 +562,11 @@ export const updateProduct = async (req, res, next) => {
       });
     }
 
-    // Prevent cross-supplier modification
-    if (existing.supplierId && existing.supplierId !== supplierId) {
+    // Prevent cross-supplier, unowned, or deleted product modification
+    if (!existing.supplierId || existing.supplierId !== supplierId || existing.isDeleted) {
       return res.status(403).json({
         success: false,
-        error: 'Forbidden: You do not have permission to modify another supplier\'s product',
+        error: 'Forbidden: You do not have permission to modify this product',
       });
     }
 
@@ -554,7 +574,7 @@ export const updateProduct = async (req, res, next) => {
       'title', 'description', 'price', 'originalPrice', 'stock', 'discountPercentage',
       'categorySlug', 'categoryName', 'images', 'existingImages', 'replaceImages',
       'sizes', 'colors', 'specifications', 'thickness', 'thicknesses', 'isFreeDelivery',
-      'sku', 'videoUrl', 'videoType', 'variants',
+      'sku', 'barcode', 'videoUrl', 'videoType', 'variants',
     ];
     const updateData = Object.fromEntries(editableFields
       .filter((field) => Object.hasOwn(req.body, field))
@@ -629,10 +649,41 @@ export const updateProduct = async (req, res, next) => {
       }
     }
 
-    // Format numbers
-    if (updateData.price !== undefined) updateData.price = parseFloat(updateData.price);
-    if (updateData.originalPrice !== undefined) updateData.originalPrice = parseFloat(updateData.originalPrice);
-    if (updateData.stock !== undefined) updateData.stock = parseInt(updateData.stock, 10);
+    // Format & validate numbers
+    if (updateData.price !== undefined) {
+      const priceNum = updateData.price === '' || updateData.price === null ? NaN : Number(updateData.price);
+      if (!Number.isFinite(priceNum) || priceNum <= 0) {
+        return res.status(400).json({
+          success: false,
+          message: 'Valid positive product price is required!',
+        });
+      }
+      updateData.price = priceNum;
+    }
+    if (updateData.originalPrice !== undefined) {
+      if (updateData.originalPrice === '' || updateData.originalPrice === null) {
+        updateData.originalPrice = null;
+      } else {
+        const origNum = Number(updateData.originalPrice);
+        if (!Number.isFinite(origNum) || origNum <= 0) {
+          return res.status(400).json({
+            success: false,
+            message: 'Original price must be a positive number!',
+          });
+        }
+        updateData.originalPrice = origNum;
+      }
+    }
+    if (updateData.stock !== undefined) {
+      const stockNum = updateData.stock === '' || updateData.stock === null ? NaN : Number(updateData.stock);
+      if (!Number.isInteger(stockNum) || stockNum < 0) {
+        return res.status(400).json({
+          success: false,
+          message: 'Stock must be a non-negative integer!',
+        });
+      }
+      updateData.stock = stockNum;
+    }
     if (updateData.discountPercentage !== undefined) updateData.discountPercentage = parseInt(updateData.discountPercentage, 10);
 
     // Format arrays/booleans if parsed from multipart/form-data
@@ -673,6 +724,12 @@ export const updateProduct = async (req, res, next) => {
 
     if (updateData.sku !== undefined) {
       updateData.sku = typeof updateData.sku === 'string' && updateData.sku.trim() ? updateData.sku.trim() : null;
+    }
+
+    if (updateData.barcode !== undefined) {
+      updateData.barcode = typeof updateData.barcode === 'string' && updateData.barcode.trim()
+        ? updateData.barcode.trim()
+        : (updateData.barcode ? String(updateData.barcode).trim() || null : null);
     }
 
     if (updateData.videoUrl !== undefined) {
@@ -746,6 +803,12 @@ export const updateProduct = async (req, res, next) => {
       data: updated,
     });
   } catch (error) {
+    if (error?.code === 'P2002') {
+      return res.status(409).json({
+        success: false,
+        message: 'A product with this barcode already exists.',
+      });
+    }
     next(error);
   }
 };
@@ -773,7 +836,7 @@ export const updateProductStock = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Product not found' });
     }
 
-    if (product.supplierId && product.supplierId !== supplierId) {
+    if (!product.supplierId || product.supplierId !== supplierId || product.isDeleted) {
       return res.status(403).json({
         success: false,
         error: "Forbidden: You do not have permission to modify another supplier's inventory stock",
@@ -2340,7 +2403,7 @@ export const downloadOrderInvoice = async (req, res, next) => {
     const registeredAddress = address
       ? [address.addressLine, address.city, address.state, address.pincode].filter(Boolean).join(', ')
       : null;
-    const pdfDoc = generateOrderPdf(order, { ...supplierProfile, address: registeredAddress }, 'invoice');
+    const pdfDoc = await generateOrderPdf(order, { ...supplierProfile, address: registeredAddress }, 'invoice');
 
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="Invoice-${order.id.slice(0, 8).toUpperCase()}.pdf"`);
@@ -2393,10 +2456,64 @@ export const downloadShippingLabel = async (req, res, next) => {
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="ShippingLabel-${order.id.slice(0, 8).toUpperCase()}.pdf"`);
 
-    const pdfDoc = generateOrderPdf(order, supplierProfile, 'label');
+    const pdfDoc = await generateOrderPdf(order, supplierProfile, 'label');
     pdfDoc.pipe(res);
   } catch (error) {
     console.error('Error generating shipping label PDF:', error);
+    next(error);
+  }
+};
+
+/**
+ * 12A. Download Packing Slip PDF
+ * GET /api/supplier/orders/:id/packing-slip
+ */
+export const downloadPackingSlip = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const supplierId = req.supplierId || req.user?.id;
+    if (!supplierId) {
+      return res.status(401).json({ success: false, error: 'Unauthorized: Supplier session missing' });
+    }
+
+    const order = await prisma.order.findUnique({
+      where: { id },
+      include: {
+        items: {
+          where: { product: { supplierId } },
+          include: {
+            product: {
+              select: {
+                title: true,
+                sku: true,
+                barcode: true,
+              },
+            },
+          },
+        },
+        user: true,
+      },
+    });
+
+    if (!order) {
+      return res.status(404).json({ success: false, message: 'Order not found' });
+    }
+
+    if (!order.items || order.items.length === 0) {
+      return res.status(403).json({
+        success: false,
+        error: 'Forbidden: You do not have permission to download another supplier\'s packing slip',
+      });
+    }
+
+    const supplierProfile = await prisma.profile.findUnique({ where: { id: supplierId } }).catch(() => null);
+    const pdfBuffer = await generatePackingSlipPdf(order, supplierProfile || {});
+
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="packing-slip-${order.id.slice(0, 8)}.pdf"`);
+    return res.send(pdfBuffer);
+  } catch (error) {
+    console.error('Error generating packing slip PDF:', error);
     next(error);
   }
 };
@@ -2474,7 +2591,7 @@ export const downloadBatchShippingLabels = async (req, res, next) => {
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="BatchShippingLabels-${orders.length}-Orders.pdf"`);
 
-    const pdfDoc = generateBatchShippingLabelsPdf(orders, supplierProfile);
+    const pdfDoc = await generateBatchShippingLabelsPdf(orders, supplierProfile);
     pdfDoc.pipe(res);
   } catch (error) {
     console.error('Error generating batch shipping labels PDF:', error);

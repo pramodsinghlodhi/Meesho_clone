@@ -20,7 +20,8 @@ function generateRunsheetNumber() {
  * Generates mandatory 4-digit Delivery OTP for every parcel & moves them to OUT_FOR_DELIVERY
  */
 export async function createDeliveryRunsheet({ warehouseId, riderId, shipmentIds = [], managerEmail = 'HUB_MANAGER' }) {
-  if (!warehouseId || !riderId || !Array.isArray(shipmentIds) || shipmentIds.length === 0) {
+  const uniqueShipmentIds = [...new Set(shipmentIds.filter(Boolean))];
+  if (!warehouseId || !riderId || uniqueShipmentIds.length === 0) {
     throw new Error('warehouseId, riderId, and at least one shipmentId are required.');
   }
 
@@ -31,7 +32,7 @@ export async function createDeliveryRunsheet({ warehouseId, riderId, shipmentIds
       include: { profile: { select: { id: true, fullName: true, phone: true } } },
     }),
     prisma.logisticsShipment.findMany({
-      where: { id: { in: shipmentIds }, isDeleted: false },
+      where: { id: { in: uniqueShipmentIds }, warehouseId, isDeleted: false },
       include: { partner: true, warehouse: true },
     }),
   ]);
@@ -46,6 +47,9 @@ export async function createDeliveryRunsheet({ warehouseId, riderId, shipmentIds
   }
   if (shipments.length === 0) {
     throw new Error('No valid shipments found for Runsheet creation.');
+  }
+  if (shipments.length !== uniqueShipmentIds.length) {
+    throw new Error('One or more shipments were not found or do not belong to the specified warehouse.');
   }
 
   const assignableStatuses = [

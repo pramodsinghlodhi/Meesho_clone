@@ -21,6 +21,7 @@ import {
   getSupplierAnalytics,
   downloadOrderInvoice,
   downloadShippingLabel,
+  downloadPackingSlip,
   downloadBatchShippingLabels,
   bulkUpdateOrderStatus,
   getSupplierReturns,
@@ -122,6 +123,7 @@ router.post('/orders/bulk-status', requireSupplierPermission('orders'), bulkUpda
 router.patch('/orders/:id/status', requireSupplierPermission('orders'), updateOrderStatus);
 router.get('/orders/:id/invoice', requireSupplierPermission('orders'), downloadOrderInvoice);
 router.get('/orders/:id/shipping-label', requireSupplierPermission('orders'), downloadShippingLabel);
+router.get('/orders/:id/packing-slip', requireSupplierPermission('orders'), downloadPackingSlip);
 
 // Returns & RTO Hub & SPF Claims
 router.get('/returns', requireSupplierPermission('returns'), getSupplierReturns);

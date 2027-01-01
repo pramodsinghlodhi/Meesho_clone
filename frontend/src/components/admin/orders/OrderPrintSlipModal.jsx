@@ -7,7 +7,8 @@ import {
   Download
 } from 'lucide-react';
 import { Button } from '../../ui/button';
-import { downloadOrderInvoice, downloadShippingLabel } from '../../../services/supplierApiService';
+import { downloadOrderInvoice, downloadShippingLabel, downloadPackingSlip } from '../../../services/supplierApiService';
+import { toast } from 'sonner';
 
 /**
  * Procedural SVG Barcode Generator (Clean Code128-style visualization)
@@ -106,6 +107,15 @@ export default function OrderPrintSlipModal({ order, onClose }) {
     }
   };
 
+  const handleDownloadPackingSlip = async () => {
+    try {
+      await downloadPackingSlip(order.id);
+      toast.success('Packing Slip PDF downloaded.');
+    } catch (err) {
+      toast.error(err.message || 'Failed to download packing slip');
+    }
+  };
+
   return (
     <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 overflow-y-auto print:p-0 print:bg-white animate-in fade-in duration-150">
       
@@ -152,6 +162,16 @@ export default function OrderPrintSlipModal({ order, onClose }) {
             >
               <Download className="w-3.5 h-3.5 text-pink-400" />
               Download PDF
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={handleDownloadPackingSlip}
+              className="text-xs font-bold shadow-xs flex items-center gap-1.5 cursor-pointer border-slate-300"
+            >
+              <Download className="w-3.5 h-3.5 text-[#b7004d]" />
+              Packing Slip (Barcode)
             </Button>
             <Button
               type="button"

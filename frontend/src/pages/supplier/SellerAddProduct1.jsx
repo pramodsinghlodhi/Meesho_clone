@@ -412,6 +412,7 @@ export default function SellerAddProduct1({ onNavigate, embedded = false, onNavi
     mrp: '',
     stock: '',
     sku: '',
+    barcode: '',
   });
 
   // Variation Enable/Disable Switches
@@ -934,6 +935,7 @@ export default function SellerAddProduct1({ onNavigate, embedded = false, onNavi
         mrp: formData.mrp ? parseFloat(formData.mrp) : Math.round(priceNum * 1.3),
         stock: stockNum,
         sku: formData.sku.trim() || generateFallbackSku(),
+        barcode: formData.barcode.trim() || null,
         categorySlug: selectedCategory.toLowerCase().replace(/\s+/g, '-'),
         categoryName: selectedCategory,
         sizes: enableSizes && selectedSizes.length > 0 ? selectedSizes : (enableSizes ? ['Free Size'] : []),
@@ -1115,6 +1117,20 @@ export default function SellerAddProduct1({ onNavigate, embedded = false, onNavi
                   name="sku"
                   placeholder="e.g. ETH-KRT-042 (Optional)"
                   value={formData.sku}
+                  onChange={handleChange}
+                  className="w-full h-11 px-4 text-xs font-mono rounded-2xl border border-slate-200 focus:border-[#d82a62] outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs font-bold text-slate-800 block mb-1">
+                  Barcode (EAN / UPC / Code128)
+                </label>
+                <input
+                  type="text"
+                  name="barcode"
+                  placeholder="e.g. 8901234567890 (Optional)"
+                  value={formData.barcode}
                   onChange={handleChange}
                   className="w-full h-11 px-4 text-xs font-mono rounded-2xl border border-slate-200 focus:border-[#d82a62] outline-none"
                 />

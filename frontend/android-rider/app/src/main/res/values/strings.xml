@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">MShoppy Rider</string>
+    <string name="title_activity_main">MShoppy Rider</string>
+    <string name="package_name">com.mshoppy.rider</string>
+    <string name="custom_url_scheme">com.mshoppy.rider</string>
+</resources>

@@ -1,4 +1,6 @@
-import { X, User, MapPin, Printer, ShieldCheck } from 'lucide-react';
+import { X, User, MapPin, Printer, ShieldCheck, Download } from 'lucide-react';
+import { downloadPackingSlip } from '../../../services/supplierApiService';
+import { toast } from 'sonner';
 
 export default function OrderDetailModal({
   order,
@@ -151,15 +153,32 @@ export default function OrderDetailModal({
             </div>
           </div>
 
-          {/* Print Shipping Label CTA */}
-          <button
-            type="button"
-            onClick={() => onPrintSlip(order)}
-            className="w-full py-2.5 rounded-xl bg-[#b7004d] hover:bg-[#92003d] text-white font-bold text-xs flex items-center justify-center gap-2 transition cursor-pointer shadow-xs"
-          >
-            <Printer className="w-4 h-4" />
-            <span>Print 4x6 Shipping Label & AWB Barcode</span>
-          </button>
+          {/* Print Shipping Label & Packing Slip CTAs */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <button
+              type="button"
+              onClick={() => onPrintSlip(order)}
+              className="w-full py-2.5 px-3 rounded-xl bg-[#b7004d] hover:bg-[#92003d] text-white font-bold text-xs flex items-center justify-center gap-2 transition cursor-pointer shadow-xs"
+            >
+              <Printer className="w-4 h-4 shrink-0" />
+              <span>Print 4x6 Shipping Label</span>
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  await downloadPackingSlip(order.id);
+                  toast.success('Packing Slip PDF downloaded.');
+                } catch (err) {
+                  toast.error(err.message || 'Failed to download packing slip');
+                }
+              }}
+              className="w-full py-2.5 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs flex items-center justify-center gap-2 transition cursor-pointer shadow-xs"
+            >
+              <Download className="w-4 h-4 shrink-0" />
+              <span>Packing Slip (Barcode)</span>
+            </button>
+          </div>
         </div>
       </div>
     </div>

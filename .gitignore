@@ -5,8 +5,19 @@ node_modules/
 # Production build
 dist/
 */dist/
+*/dist-customer/
+*/dist-supplier/
+*/dist-rider/
 dist-ssr/
 *.local
+
+# Capacitor Android build artifacts (keep native projects, ignore build outputs)
+**/android-*/.gradle/
+**/android-*/build/
+**/android-*/app/build/
+**/android-*/local.properties
+**/android-*/app/src/main/assets/public/
+frontend/capacitor.config.json
 
 # Environment Variables & Secrets
 .env
@@ -57,3 +68,6 @@ backend/uploads/*
 # Isolated git worktrees
 .worktrees/
 worktrees/
+
+# Local UI audit/hook screenshots & cache
+.impeccable/

@@ -1,9 +1,9 @@
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import { Card, CardContent } from '../../ui/card';
 import { Button } from '../../ui/button';
 import FilterBar from '../../common/FilterBar';
 import ShipmentStatusBadge from './ShipmentStatusBadge';
-import { Eye, Printer, FileStack, CheckSquare, Square, Truck, Boxes } from 'lucide-react';
+import { Eye, Printer, FileStack, CheckSquare, Square, Truck, Boxes, ScanLine } from 'lucide-react';
 import SplitPackagesModal from './SplitPackagesModal';
 import { logisticsApi } from '../../../services/logisticsApiService';
 import { toast } from 'sonner';
@@ -34,6 +34,34 @@ export default function ShipmentsTab({
   const [manifestBusy, setManifestBusy] = useState(false);
   const [labelBusyId, setLabelBusyId] = useState(null);
   const [splittingShipment, setSplittingShipment] = useState(null);
+  const [scanCode, setScanCode] = useState('');
+  const [scanBusy, setScanBusy] = useState(false);
+  const scannerInputRef = useRef(null);
+
+  const handleBarcodeKeyDown = async (e) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    const trimmed = scanCode.trim();
+    if (!trimmed || scanBusy) return;
+
+    try {
+      setScanBusy(true);
+      const res = await logisticsApi.lookupShipmentByBarcode(trimmed);
+      const shipment = res?.data?.shipment || res?.data;
+      if (res?.success && shipment?.id) {
+        onSelectShipment?.(shipment.id);
+        toast.success(`Scanned ${shipment.awbNumber || shipment.shipmentNumber || trimmed}`);
+      } else {
+        toast.error(res?.message || `No shipment found for barcode "${trimmed}"`);
+      }
+    } catch (err) {
+      toast.error(err.response?.data?.message || `No shipment found for barcode "${trimmed}"`);
+    } finally {
+      setScanBusy(false);
+      setScanCode('');
+      setTimeout(() => scannerInputRef.current?.focus(), 0);
+    }
+  };
 
   const toggleSelect = (id) => {
     setSelectedIds((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
@@ -120,6 +148,32 @@ export default function ShipmentsTab({
 
   return (
     <div className="space-y-4">
+      {/* USB HID Hardware Barcode Scanner Bar */}
+      <div className="p-3 rounded-2xl bg-white border border-gray-200 shadow-xs flex flex-col sm:flex-row sm:items-center gap-2.5">
+        <div className="flex items-center gap-2 shrink-0">
+          <div className="w-8 h-8 rounded-xl bg-pink-50 border border-pink-200 flex items-center justify-center text-[#b7004d]">
+            <ScanLine className="w-4 h-4" />
+          </div>
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-bold">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+            Scanner Ready (HID)
+          </span>
+        </div>
+        <div className="relative flex-1">
+          <input
+            ref={scannerInputRef}
+            type="text"
+            autoFocus
+            value={scanCode}
+            disabled={scanBusy}
+            onChange={(e) => setScanCode(e.target.value)}
+            onKeyDown={handleBarcodeKeyDown}
+            placeholder="Scan AWB / Package Barcode with USB/Bluetooth Scanner (Enter)..."
+            className="w-full h-10 px-3.5 text-xs font-mono rounded-xl border border-gray-200 bg-gray-50/70 focus:bg-white focus:border-[#b7004d] focus:ring-2 focus:ring-pink-100 outline-none transition"
+          />
+        </div>
+      </div>
+
       <FilterBar
         searchPlaceholder="Search by Shipment ID, AWB Number, or Order ID..."
         searchValue={searchTerm}

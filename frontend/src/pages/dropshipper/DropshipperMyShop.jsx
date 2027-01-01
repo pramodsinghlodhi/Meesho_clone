@@ -15,6 +15,8 @@ import {
   getDropshipperShopApi,
   createDropshipperShopApi,
   updateDropshipperShopApi,
+  goLiveDropshipperShopApi,
+  verifyDropshipperDomainApi,
   getDropshipperShopProductsApi,
   updateDropshipperShopProductApi,
   deleteDropshipperShopProductApi,
@@ -44,6 +46,13 @@ import {
   Palette,
   ArrowRight,
   Check,
+  Globe,
+  FileText,
+  CreditCard,
+  Rocket,
+  Eye,
+  Truck,
+  ShieldCheck,
 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -96,6 +105,56 @@ function isSubscriptionActive(sub) {
   return new Date(sub.endAt).getTime() > Date.now();
 }
 
+const EMPTY_BUILDER_FORM = {
+  shopName: '',
+  slug: '',
+  description: '',
+  logoUrl: '',
+  faviconUrl: '',
+  bannerUrl: '',
+  domainType: 'SUBDOMAIN',
+  customDomain: '',
+  privacyPolicy: '',
+  termsConditions: '',
+  logisticsPolicy: '',
+  paymentGatewayConfig: {
+    provider: 'PLATFORM',
+    keyId: '',
+    keySecret: '',
+    upiId: '',
+    isActive: false,
+    hasKeySecret: false,
+    keySecretMasked: '',
+  },
+};
+
+function shopToBuilderForm(s) {
+  if (!s) return EMPTY_BUILDER_FORM;
+  const gw = s.paymentGatewayConfig || {};
+  return {
+    shopName: s.shopName || s.name || '',
+    slug: s.slug || '',
+    description: s.description || '',
+    logoUrl: s.logoUrl || '',
+    faviconUrl: s.faviconUrl || '',
+    bannerUrl: s.bannerUrl || '',
+    domainType: s.domainType || 'SUBDOMAIN',
+    customDomain: s.customDomain || '',
+    privacyPolicy: s.privacyPolicy || '',
+    termsConditions: s.termsConditions || '',
+    logisticsPolicy: s.logisticsPolicy || '',
+    paymentGatewayConfig: {
+      provider: gw.provider || 'PLATFORM',
+      keyId: gw.keyId || '',
+      keySecret: '',
+      upiId: gw.upiId || '',
+      isActive: Boolean(gw.isActive),
+      hasKeySecret: Boolean(gw.hasKeySecret),
+      keySecretMasked: gw.keySecretMasked || '',
+    },
+  };
+}
+
 export default function DropshipperMyShop() {
   const navigate = useNavigate();
   const dispatch = useDispatch();
@@ -118,37 +177,26 @@ export default function DropshipperMyShop() {
   const [buyingTopUpId, setBuyingTopUpId] = useState(null);
   const [copiedUrl, setCopiedUrl] = useState(false);
 
-  // Modals
+  // Modals & Website Builder
   const [showTopUpModal, setShowTopUpModal] = useState(false);
   const [showPlansModal, setShowPlansModal] = useState(false);
-  const [showBrandingEditor, setShowBrandingEditor] = useState(false);
-
-  // Create shop form
-  const [createForm, setCreateForm] = useState({
-    shopName: '',
-    slug: '',
-    description: '',
-    logoUrl: '',
-    bannerUrl: '',
-  });
+  const [showWebsiteBuilder, setShowWebsiteBuilder] = useState(false);
+  const [builderTab, setBuilderTab] = useState('branding'); // 'branding' | 'domain' | 'policies' | 'gateway'
+  const [builderForm, setBuilderForm] = useState(EMPTY_BUILDER_FORM);
   const [slugEdited, setSlugEdited] = useState(false);
-  const [isCreatingShop, setIsCreatingShop] = useState(false);
-
-  // Branding edit form
-  const [editForm, setEditForm] = useState({
-    shopName: '',
-    slug: '',
-    description: '',
-    logoUrl: '',
-    bannerUrl: '',
-  });
-  const [isUpdatingShop, setIsUpdatingShop] = useState(false);
+  const [isSavingBuilder, setIsSavingBuilder] = useState(false);
+  const [isVerifyingDns, setIsVerifyingDns] = useState(false);
+  const [dnsInstructions, setDnsInstructions] = useState(null);
+  const [isGoingLive, setIsGoingLive] = useState(false);
+  const [pendingGoLiveAfterPlan, setPendingGoLiveAfterPlan] = useState(false);
+  const [planDomainType, setPlanDomainType] = useState('SUBDOMAIN');
 
   // Inline selling price edit modal
   const [editingProduct, setEditingProduct] = useState(null);
   const [editSellingPrice, setEditSellingPrice] = useState('');
   const [isSavingProduct, setIsSavingProduct] = useState(false);
   const [togglingProductId, setTogglingProductId] = useState(null);
+  const [updatingDeliveryId, setUpdatingDeliveryId] = useState(null);
 
   const loadShopAndPlans = useCallback(async (silent = false, showSpinner = false) => {
     if (showSpinner) setLoading(true);
@@ -189,13 +237,8 @@ export default function DropshipperMyShop() {
         setShop(resolvedShop || null);
 
         if (resolvedShop) {
-          setEditForm({
-            shopName: resolvedShop.shopName || resolvedShop.name || '',
-            slug: resolvedShop.slug || '',
-            description: resolvedShop.description || '',
-            logoUrl: resolvedShop.logoUrl || '',
-            bannerUrl: resolvedShop.bannerUrl || '',
-          });
+          setBuilderForm(shopToBuilderForm(resolvedShop));
+          setPlanDomainType(resolvedShop.domainType || 'SUBDOMAIN');
         }
 
         const q = payload.quota || payload.data?.quota;
@@ -250,23 +293,46 @@ export default function DropshipperMyShop() {
   const usedQuota = Number(quota.used || shopProducts.length || 0);
   const quotaPct = totalQuota > 0 ? Math.min(100, Math.round((usedQuota / totalQuota) * 100)) : 0;
 
+  const finishPlanActivation = async () => {
+    setShowPlansModal(false);
+    if (pendingGoLiveAfterPlan) {
+      setPendingGoLiveAfterPlan(false);
+      try {
+        const liveRes = await goLiveDropshipperShopApi();
+        if (liveRes?.success !== false) {
+          toast.success(liveRes?.message || 'Congratulations! Your website is now LIVE!');
+        }
+      } catch (liveErr) {
+        toast.error(liveErr?.response?.data?.message || 'Plan activated, but could not publish shop live yet.');
+      }
+    }
+    await loadShopAndPlans(true);
+  };
+
   // Plan activation (Free or Razorpay paid)
   const handleSelectPlan = async (plan) => {
     if (!plan?.id) return;
+    const domainTypeSelected = planDomainType || shop?.domainType || 'SUBDOMAIN';
     setActivatingPlanId(plan.id);
 
     try {
-      const orderRes = await createPlanOrderApi(plan.id);
+      const orderRes = await createPlanOrderApi(plan.id, domainTypeSelected);
       if (orderRes?.isFreeActivation || orderRes?.subscription) {
         toast.success(orderRes?.message || `${plan.name} activated successfully!`);
-        setShowPlansModal(false);
-        await loadShopAndPlans(true);
+        await finishPlanActivation();
         return;
       }
 
       const razorpayKey = orderRes?.keyId || orderRes?.razorpayKeyId || orderRes?.key;
       const razorpayOrderId = orderRes?.orderId || orderRes?.razorpayOrderId || orderRes?.order?.id;
-      const amount = orderRes?.amount || orderRes?.order?.amount || Math.round(Number(plan.price) * 100);
+      const extraDomainFee =
+        domainTypeSelected === 'CUSTOM_DOMAIN' && plan.allowCustomDomain
+          ? Number(plan.customDomainExtraFee || 0)
+          : 0;
+      const amount =
+        orderRes?.amount ||
+        orderRes?.order?.amount ||
+        Math.round((Number(plan.price) + extraDomainFee) * 100);
 
       if (!razorpayKey || !razorpayOrderId) {
         toast.error('Razorpay payment gateway is not configured yet. Please contact support or choose a free plan.');
@@ -284,7 +350,9 @@ export default function DropshipperMyShop() {
         amount,
         currency: orderRes?.currency || 'INR',
         name: 'MShoppy Dropshipper Hub',
-        description: `${plan.name} (${plan.billingCycle || 'MONTHLY'})`,
+        description: `${plan.name} (${plan.billingCycle || 'MONTHLY'})${
+          domainTypeSelected === 'CUSTOM_DOMAIN' ? ' + Custom Domain' : ''
+        }`,
         order_id: razorpayOrderId,
         prefill: {
           name: currentUser?.fullName || '',
@@ -296,6 +364,7 @@ export default function DropshipperMyShop() {
           try {
             const verifyRes = await verifyAndActivatePlanApi({
               planId: plan.id,
+              domainTypeSelected,
               razorpay_order_id: response.razorpay_order_id,
               razorpay_payment_id: response.razorpay_payment_id,
               razorpay_signature: response.razorpay_signature,
@@ -305,8 +374,7 @@ export default function DropshipperMyShop() {
             });
             if (verifyRes?.success !== false) {
               toast.success(`${plan.name} activated!`);
-              setShowPlansModal(false);
-              await loadShopAndPlans(true);
+              await finishPlanActivation();
             } else {
               toast.error(verifyRes?.message || 'Payment verification failed.');
             }
@@ -407,72 +475,141 @@ export default function DropshipperMyShop() {
     }
   };
 
-  // Create Shop handler
-  const handleCreateShop = async (e) => {
+  // Save Website Builder (Draft Create OR Update)
+  const handleSaveWebsiteBuilder = async (e) => {
     e.preventDefault();
-    const shopName = createForm.shopName.trim();
-    const slug = slugifyShopName(createForm.slug || shopName);
+    const shopName = builderForm.shopName.trim();
+    const slug = slugifyShopName(builderForm.slug || shopName);
     if (!shopName) {
+      setBuilderTab('branding');
       toast.error('Please enter your shop name.');
       return;
     }
-    if (!slug) {
-      toast.error('Please enter a valid URL slug.');
+    if (!slug || slug.length < 3) {
+      setBuilderTab('branding');
+      toast.error('Please enter a valid URL slug (at least 3 characters).');
+      return;
+    }
+    if (builderForm.domainType === 'CUSTOM_DOMAIN' && !builderForm.customDomain.trim()) {
+      setBuilderTab('domain');
+      toast.error('Please enter your custom domain (e.g. shop.yourbrand.com).');
       return;
     }
 
-    setIsCreatingShop(true);
+    const gw = builderForm.paymentGatewayConfig || {};
+    const gatewayPayload = {
+      provider: gw.provider || 'PLATFORM',
+      keyId: gw.keyId?.trim() || '',
+      upiId: gw.upiId?.trim() || '',
+      isActive: Boolean(gw.isActive),
+    };
+    if (gw.keySecret && gw.keySecret.trim()) {
+      gatewayPayload.keySecret = gw.keySecret.trim();
+    }
+
+    const payload = {
+      shopName,
+      slug,
+      description: builderForm.description.trim(),
+      logoUrl: builderForm.logoUrl.trim(),
+      faviconUrl: builderForm.faviconUrl.trim(),
+      bannerUrl: builderForm.bannerUrl.trim(),
+      domainType: builderForm.domainType,
+      customDomain: builderForm.domainType === 'CUSTOM_DOMAIN' ? builderForm.customDomain.trim() : '',
+      privacyPolicy: builderForm.privacyPolicy.trim(),
+      termsConditions: builderForm.termsConditions.trim(),
+      logisticsPolicy: builderForm.logisticsPolicy.trim(),
+      paymentGatewayConfig: gatewayPayload,
+    };
+
+    setIsSavingBuilder(true);
     try {
-      const res = await createDropshipperShopApi({
-        shopName,
-        slug,
-        description: createForm.description.trim(),
-        logoUrl: createForm.logoUrl.trim(),
-        bannerUrl: createForm.bannerUrl.trim(),
-      });
+      const res = shop
+        ? await updateDropshipperShopApi(payload)
+        : await createDropshipperShopApi(payload);
       if (res?.success !== false) {
-        toast.success('Your hosted storefront is now live!');
+        toast.success(
+          shop
+            ? 'Website settings saved!'
+            : 'Draft website saved! Preview it or click Go Live when ready.'
+        );
+        setShowWebsiteBuilder(false);
         await loadShopAndPlans(true);
       } else {
-        toast.error(res?.message || 'Failed to create shop.');
+        toast.error(res?.message || 'Failed to save website.');
       }
     } catch (err) {
-      toast.error(err?.response?.data?.message || 'Failed to create hosted shop.');
+      toast.error(err?.response?.data?.message || 'Failed to save website settings.');
     } finally {
-      setIsCreatingShop(false);
+      setIsSavingBuilder(false);
     }
   };
 
-  // Update Shop Branding handler
-  const handleUpdateShop = async (e) => {
-    e.preventDefault();
-    const shopName = editForm.shopName.trim();
-    const slug = slugifyShopName(editForm.slug || shopName);
-    if (!shopName || !slug) {
-      toast.error('Shop name and slug are required.');
+  // Verify Custom Domain DNS
+  const handleVerifyDomainDns = async () => {
+    const domain = builderForm.customDomain.trim();
+    if (!domain) {
+      toast.error('Please enter a custom domain first.');
+      return;
+    }
+    if (!shop) {
+      toast.info('Please save your draft website first, then click Verify DNS.');
       return;
     }
 
-    setIsUpdatingShop(true);
+    setIsVerifyingDns(true);
     try {
-      const res = await updateDropshipperShopApi({
-        shopName,
-        slug,
-        description: editForm.description.trim(),
-        logoUrl: editForm.logoUrl.trim(),
-        bannerUrl: editForm.bannerUrl.trim(),
-      });
-      if (res?.success !== false) {
-        toast.success('Shop branding updated!');
-        setShowBrandingEditor(false);
+      const res = await verifyDropshipperDomainApi(domain);
+      if (res?.verified) {
+        toast.success(`DNS verified for ${res.domain || domain}!`);
+        setDnsInstructions(null);
         await loadShopAndPlans(true);
       } else {
-        toast.error(res?.message || 'Failed to update shop.');
+        setDnsInstructions(res?.instructions || null);
+        toast.warning('DNS records not detected yet. Add the CNAME or TXT record below and retry.');
+        await loadShopAndPlans(true);
       }
     } catch (err) {
-      toast.error(err?.response?.data?.message || 'Failed to update shop branding.');
+      toast.error(err?.response?.data?.message || 'Failed to verify custom domain DNS.');
     } finally {
-      setIsUpdatingShop(false);
+      setIsVerifyingDns(false);
+    }
+  };
+
+  // Go Live & Publish Website
+  const handleGoLive = async () => {
+    if (!shop) return;
+    setIsGoingLive(true);
+    try {
+      const res = await goLiveDropshipperShopApi();
+      if (res?.success !== false) {
+        toast.success(res?.message || 'Congratulations! Your website is now LIVE!');
+        await loadShopAndPlans(true);
+      } else {
+        toast.error(res?.message || 'Could not publish website.');
+      }
+    } catch (err) {
+      const status = err?.response?.status;
+      const code = err?.response?.data?.code || err?.response?.data?.error;
+      const msg = err?.response?.data?.message || 'Could not publish website.';
+
+      if (
+        (status === 402 && code === 'ACTIVE_PLAN_REQUIRED') ||
+        (status === 403 && code === 'CUSTOM_DOMAIN_NOT_IN_PLAN')
+      ) {
+        toast.info(
+          code === 'CUSTOM_DOMAIN_NOT_IN_PLAN'
+            ? 'Select a plan that supports Custom Domains to publish live.'
+            : 'Choose a plan to publish your website live!'
+        );
+        setPlanDomainType(shop.domainType || 'SUBDOMAIN');
+        setPendingGoLiveAfterPlan(true);
+        setShowPlansModal(true);
+      } else {
+        toast.error(msg);
+      }
+    } finally {
+      setIsGoingLive(false);
     }
   };
 
@@ -543,6 +680,31 @@ export default function DropshipperMyShop() {
     }
   };
 
+  const handleToggleDeliveryMode = async (item) => {
+    const currentMode = item.deliveryMode || 'PLATFORM_DELIVER';
+    const nextMode = currentMode === 'PLATFORM_DELIVER' ? 'SELF_DELIVER' : 'PLATFORM_DELIVER';
+    setUpdatingDeliveryId(item.id);
+    try {
+      const res = await updateDropshipperShopProductApi(item.id, { deliveryMode: nextMode });
+      if (res?.success !== false) {
+        setShopProducts((prev) =>
+          prev.map((p) => (p.id === item.id ? { ...p, deliveryMode: nextMode } : p))
+        );
+        toast.success(
+          nextMode === 'SELF_DELIVER'
+            ? 'Switched to Self Delivery (Own Courier).'
+            : 'Switched to Platform Logistics Delivery.'
+        );
+      } else {
+        toast.error(res?.message || 'Failed to update delivery mode.');
+      }
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'Failed to update delivery mode.');
+    } finally {
+      setUpdatingDeliveryId(null);
+    }
+  };
+
   const handleDeleteProduct = async (item) => {
     const title = item.product?.title || item.title || item.productTitle || 'this product';
     const confirmed = await confirmAction({
@@ -595,108 +757,625 @@ export default function DropshipperMyShop() {
     }
   };
 
-  const renderPlanCards = (compact = false) => (
-    <div className={`grid grid-cols-1 ${compact ? 'md:grid-cols-2' : 'md:grid-cols-2 lg:grid-cols-3'} gap-5`}>
-      {plans.filter((p) => p.isActive !== false).length === 0 ? (
-        <div className="col-span-full bg-white rounded-3xl p-10 border border-gray-100 text-center space-y-2">
-          <AlertCircle className="w-8 h-8 text-gray-400 mx-auto" />
-          <h4 className="text-sm font-bold text-gray-800">No Active Plans Available</h4>
-          <p className="text-xs text-gray-500">Please check back shortly or contact platform support.</p>
-        </div>
-      ) : (
-        plans
-          .filter((p) => p.isActive !== false)
-          .map((plan) => {
-            const isFree = Number(plan.price) === 0;
-            const isCurrent = activeSub?.planId === plan.id;
-            const commPct = plan.withdrawalCommissionPct ?? defaultCommissionPct ?? 0;
+  const renderPlanCards = (compact = false) => {
+    const domainTypeSelected = planDomainType || shop?.domainType || 'SUBDOMAIN';
+    const isCustomDomainSelected = domainTypeSelected === 'CUSTOM_DOMAIN';
 
+    return (
+      <div className="space-y-4">
+        {isCustomDomainSelected && (
+          <div className="p-3.5 rounded-2xl bg-purple-50 border border-purple-200 flex flex-wrap items-center justify-between gap-2 text-xs text-purple-900">
+            <div className="flex items-center gap-2 font-bold">
+              <Globe className="w-4 h-4 text-purple-700 shrink-0" />
+              <span>Custom Domain selected ({shop?.customDomain || builderForm.customDomain || 'your domain'}) — extra domain fee applies where supported.</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setPlanDomainType('SUBDOMAIN')}
+              className="text-[11px] font-bold text-purple-700 hover:underline cursor-pointer"
+            >
+              Switch to Subdomain instead
+            </button>
+          </div>
+        )}
+
+        <div className={`grid grid-cols-1 ${compact ? 'md:grid-cols-2' : 'md:grid-cols-2 lg:grid-cols-3'} gap-5`}>
+          {plans.filter((p) => p.isActive !== false).length === 0 ? (
+            <div className="col-span-full bg-white rounded-3xl p-10 border border-gray-100 text-center space-y-2">
+              <AlertCircle className="w-8 h-8 text-gray-400 mx-auto" />
+              <h4 className="text-sm font-bold text-gray-800">No Active Plans Available</h4>
+              <p className="text-xs text-gray-500">Please check back shortly or contact platform support.</p>
+            </div>
+          ) : (
+            plans
+              .filter((p) => p.isActive !== false)
+              .map((plan) => {
+                const basePrice = Number(plan.price || 0);
+                const extraFee =
+                  isCustomDomainSelected && plan.allowCustomDomain
+                    ? Number(plan.customDomainExtraFee || 0)
+                    : 0;
+                const totalPrice = basePrice + extraFee;
+                const isFree = totalPrice === 0;
+                const isCurrent = activeSub?.planId === plan.id;
+                const commPct = plan.withdrawalCommissionPct ?? defaultCommissionPct ?? 0;
+                const blockedByDomain = isCustomDomainSelected && !plan.allowCustomDomain;
+
+                return (
+                  <div
+                    key={plan.id}
+                    className={`relative rounded-3xl p-6 bg-white border flex flex-col justify-between transition-all ${
+                      isCurrent
+                        ? 'border-[#b7004d] ring-2 ring-[#b7004d]/15 shadow-md'
+                        : blockedByDomain
+                        ? 'border-gray-200 opacity-65'
+                        : 'border-gray-200 hover:border-pink-200 hover:shadow-md'
+                    }`}
+                  >
+                    <div className="space-y-4">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase bg-pink-50 text-[#b7004d] border border-pink-100">
+                            <Crown className="w-3 h-3" />
+                            <span>{plan.billingCycle || 'MONTHLY'}</span>
+                          </div>
+                          <h3 className="text-lg font-black text-gray-900 mt-2">{plan.name}</h3>
+                        </div>
+                        {isCurrent && (
+                          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                            Current Plan
+                          </span>
+                        )}
+                      </div>
+
+                      {plan.description && (
+                        <p className="text-xs text-gray-600 leading-relaxed">{plan.description}</p>
+                      )}
+
+                      <div>
+                        <div className="flex items-baseline gap-1.5">
+                          <span className="text-3xl font-black text-gray-900">
+                            {isFree ? 'Free' : `₹${totalPrice.toLocaleString('en-IN')}`}
+                          </span>
+                          <span className="text-xs font-semibold text-gray-500">
+                            / {String(plan.billingCycle || 'MONTHLY').toLowerCase() === 'yearly' ? 'year' : `${plan.durationDays || 30} days`}
+                          </span>
+                        </div>
+                        {extraFee > 0 && (
+                          <p className="text-[11px] font-semibold text-purple-700 mt-0.5">
+                            Includes ₹{basePrice.toLocaleString('en-IN')} plan + ₹{extraFee.toLocaleString('en-IN')} custom domain fee
+                          </p>
+                        )}
+                      </div>
+
+                      <ul className="space-y-2.5 pt-2 border-t border-gray-100 text-xs text-gray-700">
+                        <li className="flex items-center gap-2">
+                          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                          <span>
+                            Up to <strong className="text-gray-900">{plan.maxProducts} Hosted Products</strong>
+                          </span>
+                        </li>
+                        <li className="flex items-center gap-2">
+                          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                          <span>
+                            Withdrawal Commission: <strong className="text-[#b7004d]">{commPct}%</strong>
+                          </span>
+                        </li>
+                        {plan.allowSubdomain !== false && (
+                          <li className="flex items-center gap-2">
+                            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                            <span>Branded Storefront Link (`/shop/your-slug`)</span>
+                          </li>
+                        )}
+                        <li className="flex items-center gap-2">
+                          {plan.allowCustomDomain ? (
+                            <>
+                              <CheckCircle2 className="w-4 h-4 text-purple-600 shrink-0" />
+                              <span className="text-purple-800 font-semibold">
+                                Custom Domain Support
+                                {Number(plan.customDomainExtraFee || 0) > 0
+                                  ? ` (+₹${Number(plan.customDomainExtraFee).toLocaleString('en-IN')})`
+                                  : ' (Included)'}
+                              </span>
+                            </>
+                          ) : (
+                            <>
+                              <AlertCircle className="w-4 h-4 text-gray-400 shrink-0" />
+                              <span className="text-gray-400">No Custom Domain Support</span>
+                            </>
+                          )}
+                        </li>
+                      </ul>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={activatingPlanId === plan.id || blockedByDomain}
+                      onClick={() => handleSelectPlan(plan)}
+                      className={`mt-6 w-full py-2.5 px-4 rounded-2xl text-xs font-bold flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                        isFree
+                          ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm'
+                          : 'bg-[#b7004d] hover:bg-[#92003d] text-white shadow-md shadow-[#b7004d]/20'
+                      }`}
+                    >
+                      {activatingPlanId === plan.id ? (
+                        <>
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                          <span>Activating...</span>
+                        </>
+                      ) : blockedByDomain ? (
+                        <span>Custom Domain Not Included</span>
+                      ) : (
+                        <>
+                          <span>{isCurrent ? 'Renew Plan' : isFree ? 'Activate Free Plan' : 'Choose Plan'}</span>
+                          <ArrowRight className="w-3.5 h-3.5" />
+                        </>
+                      )}
+                    </button>
+                  </div>
+                );
+              })
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  const BUILDER_TABS = [
+    { id: 'branding', label: 'Branding & SEO', icon: Palette },
+    { id: 'domain', label: 'Domain Settings', icon: Globe },
+    { id: 'policies', label: 'Policies & Legal', icon: FileText },
+    { id: 'gateway', label: 'Own Payment Gateway', icon: CreditCard },
+  ];
+
+  const renderWebsiteBuilderForm = () => {
+    const gw = builderForm.paymentGatewayConfig || {};
+    const displaySlug = builderForm.slug || shop?.slug || 'your-slug';
+    const displayDomain = builderForm.customDomain.trim() || shop?.customDomain || 'shop.yourbrand.com';
+    const isVerified = shop?.domainVerificationStatus === 'VERIFIED';
+
+    return (
+      <form
+        onSubmit={handleSaveWebsiteBuilder}
+        className="bg-white rounded-3xl border border-pink-200 shadow-xs overflow-hidden animate-in fade-in duration-200"
+      >
+        <div className="px-6 py-4 border-b border-gray-100 bg-pink-50/40 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-xl bg-[#b7004d] text-white flex items-center justify-center shrink-0">
+              <Store className="w-4 h-4" />
+            </div>
+            <div>
+              <h3 className="text-sm font-black text-gray-900">
+                {shop ? 'Website Builder & Settings' : 'Build Your Website (Free Draft)'}
+              </h3>
+              <p className="text-[11px] text-gray-500">
+                {shop
+                  ? 'Update branding, custom domain, legal policies, and payment gateway.'
+                  : 'Save your storefront in Draft mode for free — no active plan required yet.'}
+              </p>
+            </div>
+          </div>
+          {shop && (
+            <button
+              type="button"
+              onClick={() => setShowWebsiteBuilder(false)}
+              className="p-1.5 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+
+        {/* Builder Tabs */}
+        <div className="px-6 pt-3 border-b border-gray-100 flex flex-wrap gap-1.5 bg-gray-50/50">
+          {BUILDER_TABS.map((tab) => {
+            const Icon = tab.icon;
+            const active = builderTab === tab.id;
             return (
-              <div
-                key={plan.id}
-                className={`relative rounded-3xl p-6 bg-white border flex flex-col justify-between transition-all ${
-                  isCurrent
-                    ? 'border-[#b7004d] ring-2 ring-[#b7004d]/15 shadow-md'
-                    : 'border-gray-200 hover:border-pink-200 hover:shadow-md'
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setBuilderTab(tab.id)}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2.5 text-xs font-bold border-b-2 transition-colors cursor-pointer ${
+                  active
+                    ? 'border-[#b7004d] text-[#b7004d] bg-white rounded-t-xl'
+                    : 'border-transparent text-gray-500 hover:text-gray-800'
                 }`}
               >
-                <div className="space-y-4">
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase bg-pink-50 text-[#b7004d] border border-pink-100">
-                        <Crown className="w-3 h-3" />
-                        <span>{plan.billingCycle || 'MONTHLY'}</span>
+                <Icon className="w-3.5 h-3.5" />
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="p-6 space-y-5">
+          {/* TAB 1: BRANDING & SEO */}
+          {builderTab === 'branding' && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-bold text-gray-700 mb-1">Shop Name *</label>
+                <input
+                  type="text"
+                  required
+                  value={builderForm.shopName}
+                  onChange={(e) => {
+                    const nextName = e.target.value;
+                    setBuilderForm((prev) => ({
+                      ...prev,
+                      shopName: nextName,
+                      slug: !shop && !slugEdited ? slugifyShopName(nextName) : prev.slug,
+                    }));
+                  }}
+                  placeholder="e.g. Aura Trends Studio"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#b7004d]/20 focus:border-[#b7004d]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-gray-700 mb-1">Public URL Slug *</label>
+                <div className="flex items-center rounded-xl border border-gray-200 overflow-hidden focus-within:ring-2 focus-within:ring-[#b7004d]/20 focus-within:border-[#b7004d]">
+                  <span className="px-3 py-2.5 bg-gray-50 text-xs font-mono text-gray-500 border-r border-gray-200 shrink-0">
+                    /shop/
+                  </span>
+                  <input
+                    type="text"
+                    required
+                    value={builderForm.slug}
+                    onChange={(e) => {
+                      setSlugEdited(true);
+                      setBuilderForm((prev) => ({ ...prev, slug: slugifyShopName(e.target.value) }));
+                    }}
+                    placeholder="aura-trends-studio"
+                    className="w-full px-3 py-2.5 text-sm font-mono focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-bold text-gray-700 mb-1">Store Description (SEO)</label>
+                <textarea
+                  rows={3}
+                  value={builderForm.description}
+                  onChange={(e) => setBuilderForm((prev) => ({ ...prev, description: e.target.value }))}
+                  placeholder="Tell customers about your curated collection..."
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#b7004d]/20 focus:border-[#b7004d]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-gray-700 mb-1">Logo Image URL</label>
+                <input
+                  type="url"
+                  value={builderForm.logoUrl}
+                  onChange={(e) => setBuilderForm((prev) => ({ ...prev, logoUrl: e.target.value }))}
+                  placeholder="https://..."
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#b7004d]/20 focus:border-[#b7004d]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-gray-700 mb-1">Favicon URL</label>
+                <input
+                  type="url"
+                  value={builderForm.faviconUrl}
+                  onChange={(e) => setBuilderForm((prev) => ({ ...prev, faviconUrl: e.target.value }))}
+                  placeholder="https://.../favicon.png"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#b7004d]/20 focus:border-[#b7004d]"
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-bold text-gray-700 mb-1">Hero Banner URL</label>
+                <input
+                  type="url"
+                  value={builderForm.bannerUrl}
+                  onChange={(e) => setBuilderForm((prev) => ({ ...prev, bannerUrl: e.target.value }))}
+                  placeholder="https://..."
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#b7004d]/20 focus:border-[#b7004d]"
+                />
+              </div>
+            </div>
+          )}
+
+          {/* TAB 2: DOMAIN SETTINGS */}
+          {builderTab === 'domain' && (
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {[
+                  {
+                    value: 'SUBDOMAIN',
+                    title: 'Platform Subdomain',
+                    desc: `Free hosted URL at /shop/${displaySlug}`,
+                  },
+                  {
+                    value: 'CUSTOM_DOMAIN',
+                    title: 'Custom Domain',
+                    desc: 'Connect your own domain (e.g. shop.yourbrand.com)',
+                  },
+                ].map((opt) => {
+                  const selected = builderForm.domainType === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => setBuilderForm((prev) => ({ ...prev, domainType: opt.value }))}
+                      className={`p-4 rounded-2xl border text-left transition-all cursor-pointer ${
+                        selected
+                          ? 'border-[#b7004d] bg-pink-50/40 ring-1 ring-[#b7004d]'
+                          : 'border-gray-200 hover:bg-gray-50'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-black text-gray-900">{opt.title}</span>
+                        <span
+                          className={`w-4 h-4 rounded-full border flex items-center justify-center ${
+                            selected ? 'border-[#b7004d] bg-[#b7004d]' : 'border-gray-300'
+                          }`}
+                        >
+                          {selected && <span className="w-1.5 h-1.5 rounded-full bg-white" />}
+                        </span>
                       </div>
-                      <h3 className="text-lg font-black text-gray-900 mt-2">{plan.name}</h3>
-                    </div>
-                    {isCurrent && (
-                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
-                        Current Plan
+                      <p className="text-[11px] text-gray-500 mt-1">{opt.desc}</p>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {builderForm.domainType === 'CUSTOM_DOMAIN' && (
+                <div className="p-4 rounded-2xl bg-gray-50 border border-gray-200 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="text-xs font-bold text-gray-800">Custom Domain Hostname</label>
+                    {shop?.domainType === 'CUSTOM_DOMAIN' && (
+                      <span
+                        className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${
+                          isVerified
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                            : 'bg-amber-50 text-amber-700 border-amber-200'
+                        }`}
+                      >
+                        {isVerified ? 'DNS Verified' : 'Pending DNS Verification'}
                       </span>
                     )}
                   </div>
 
-                  {plan.description && (
-                    <p className="text-xs text-gray-600 leading-relaxed">{plan.description}</p>
-                  )}
-
-                  <div className="flex items-baseline gap-1.5">
-                    <span className="text-3xl font-black text-gray-900">
-                      {isFree ? 'Free' : `₹${Number(plan.price).toLocaleString('en-IN')}`}
-                    </span>
-                    <span className="text-xs font-semibold text-gray-500">
-                      / {String(plan.billingCycle || 'MONTHLY').toLowerCase() === 'yearly' ? 'year' : `${plan.durationDays || 30} days`}
-                    </span>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      type="text"
+                      value={builderForm.customDomain}
+                      onChange={(e) => setBuilderForm((prev) => ({ ...prev, customDomain: e.target.value }))}
+                      placeholder="shop.yourbrand.com"
+                      className="flex-1 px-3.5 py-2.5 rounded-xl border border-gray-200 bg-white text-sm font-mono focus:outline-none focus:ring-2 focus:ring-[#b7004d]/20 focus:border-[#b7004d]"
+                    />
+                    <button
+                      type="button"
+                      disabled={isVerifyingDns}
+                      onClick={handleVerifyDomainDns}
+                      className="px-4 py-2.5 rounded-xl bg-gray-900 hover:bg-gray-800 text-white text-xs font-bold flex items-center justify-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-60"
+                    >
+                      {isVerifyingDns ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <ShieldCheck className="w-3.5 h-3.5" />
+                      )}
+                      <span>Verify DNS</span>
+                    </button>
                   </div>
 
-                  <ul className="space-y-2.5 pt-2 border-t border-gray-100 text-xs text-gray-700">
-                    <li className="flex items-center gap-2">
-                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                      <span>
-                        Up to <strong className="text-gray-900">{plan.maxProducts} Hosted Products</strong>
-                      </span>
-                    </li>
-                    <li className="flex items-center gap-2">
-                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                      <span>
-                        Withdrawal Commission: <strong className="text-[#b7004d]">{commPct}%</strong>
-                      </span>
-                    </li>
-                    <li className="flex items-center gap-2">
-                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                      <span>Branded Storefront Link (`/shop/your-slug`)</span>
-                    </li>
-                  </ul>
+                  {/* CNAME / TXT Setup Instructions */}
+                  <div className="p-3.5 rounded-xl bg-white border border-gray-200 space-y-2 text-xs">
+                    <p className="font-bold text-gray-800">DNS Setup Instructions (Add either CNAME or TXT record):</p>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 font-mono text-[11px]">
+                      <div className="p-2.5 rounded-lg bg-gray-50 border border-gray-100">
+                        <span className="block text-[10px] font-sans font-bold text-gray-500 uppercase">CNAME Record</span>
+                        <span className="block text-gray-800 mt-0.5">Host: {dnsInstructions?.cnameHost || displayDomain}</span>
+                        <span className="block text-[#b7004d] font-bold">Target: {dnsInstructions?.cnameTarget || 'shops.mshoppy.in'}</span>
+                      </div>
+                      <div className="p-2.5 rounded-lg bg-gray-50 border border-gray-100">
+                        <span className="block text-[10px] font-sans font-bold text-gray-500 uppercase">TXT Verification Record</span>
+                        <span className="block text-gray-800 mt-0.5 break-all">Host: {dnsInstructions?.txtHost || `_mshoppy-verify.${displayDomain}`}</span>
+                        <span className="block text-[#b7004d] font-bold break-all">Value: {dnsInstructions?.txtValue || `mshoppy-verify=${displaySlug}`}</span>
+                      </div>
+                    </div>
+                  </div>
                 </div>
+              )}
+            </div>
+          )}
 
-                <button
-                  type="button"
-                  disabled={activatingPlanId === plan.id}
-                  onClick={() => handleSelectPlan(plan)}
-                  className={`mt-6 w-full py-2.5 px-4 rounded-2xl text-xs font-bold flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-60 ${
-                    isFree
-                      ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm'
-                      : 'bg-[#b7004d] hover:bg-[#92003d] text-white shadow-md shadow-[#b7004d]/20'
-                  }`}
-                >
-                  {activatingPlanId === plan.id ? (
-                    <>
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                      <span>Activating...</span>
-                    </>
-                  ) : (
-                    <>
-                      <span>{isCurrent ? 'Renew Plan' : isFree ? 'Activate Free Plan' : 'Choose Plan'}</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </>
-                  )}
-                </button>
+          {/* TAB 3: POLICIES & LEGAL */}
+          {builderTab === 'policies' && (
+            <div className="space-y-4">
+              <div>
+                <label className="block text-xs font-bold text-gray-700 mb-1">Privacy Policy</label>
+                <textarea
+                  rows={3}
+                  value={builderForm.privacyPolicy}
+                  onChange={(e) => setBuilderForm((prev) => ({ ...prev, privacyPolicy: e.target.value }))}
+                  placeholder="Describe how customer data and order details are handled..."
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#b7004d]/20 focus:border-[#b7004d]"
+                />
               </div>
-            );
-          })
-      )}
-    </div>
-  );
+              <div>
+                <label className="block text-xs font-bold text-gray-700 mb-1">Terms & Conditions</label>
+                <textarea
+                  rows={3}
+                  value={builderForm.termsConditions}
+                  onChange={(e) => setBuilderForm((prev) => ({ ...prev, termsConditions: e.target.value }))}
+                  placeholder="Specify store terms of service, returns, and dispute rules..."
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#b7004d]/20 focus:border-[#b7004d]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-gray-700 mb-1">Logistics & Shipping Policy</label>
+                <textarea
+                  rows={3}
+                  value={builderForm.logisticsPolicy}
+                  onChange={(e) => setBuilderForm((prev) => ({ ...prev, logisticsPolicy: e.target.value }))}
+                  placeholder="Explain dispatch timelines, COD availability, and courier partners..."
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#b7004d]/20 focus:border-[#b7004d]"
+                />
+              </div>
+            </div>
+          )}
+
+          {/* TAB 4: OWN PAYMENT GATEWAY */}
+          {builderTab === 'gateway' && (
+            <div className="space-y-4">
+              <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-start gap-2.5">
+                <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-bold">Wallet Guarantee Notice</p>
+                  <p className="text-[11px] text-amber-800 mt-0.5">
+                    Even when using your own payment gateway, supplier wholesale cost + platform shipping is always guaranteed via your Dropshipper Wallet.
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                {[
+                  { id: 'PLATFORM', label: 'Platform Default', desc: 'Managed checkout' },
+                  { id: 'RAZORPAY', label: 'Own Razorpay', desc: 'Direct to your Razorpay' },
+                  { id: 'UPI', label: 'Direct UPI', desc: 'Collect via UPI ID' },
+                ].map((prov) => {
+                  const selected = gw.provider === prov.id;
+                  return (
+                    <button
+                      key={prov.id}
+                      type="button"
+                      onClick={() =>
+                        setBuilderForm((prev) => ({
+                          ...prev,
+                          paymentGatewayConfig: {
+                            ...prev.paymentGatewayConfig,
+                            provider: prov.id,
+                            isActive: prov.id !== 'PLATFORM',
+                          },
+                        }))
+                      }
+                      className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer ${
+                        selected
+                          ? 'border-[#b7004d] bg-pink-50/40 ring-1 ring-[#b7004d]'
+                          : 'border-gray-200 hover:bg-gray-50'
+                      }`}
+                    >
+                      <span className="block text-xs font-black text-gray-900">{prov.label}</span>
+                      <span className="block text-[11px] text-gray-500 mt-0.5">{prov.desc}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {gw.provider === 'RAZORPAY' && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-bold text-gray-700 mb-1">Razorpay Key ID</label>
+                    <input
+                      type="text"
+                      value={gw.keyId}
+                      onChange={(e) =>
+                        setBuilderForm((prev) => ({
+                          ...prev,
+                          paymentGatewayConfig: { ...prev.paymentGatewayConfig, keyId: e.target.value },
+                        }))
+                      }
+                      placeholder="rzp_live_..."
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-[#b7004d]/20 focus:border-[#b7004d]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-gray-700 mb-1">Razorpay Key Secret</label>
+                    <input
+                      type="password"
+                      value={gw.keySecret}
+                      onChange={(e) =>
+                        setBuilderForm((prev) => ({
+                          ...prev,
+                          paymentGatewayConfig: { ...prev.paymentGatewayConfig, keySecret: e.target.value },
+                        }))
+                      }
+                      placeholder={gw.hasKeySecret ? gw.keySecretMasked || '••••••••' : 'Enter Razorpay Key Secret'}
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-[#b7004d]/20 focus:border-[#b7004d]"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {gw.provider === 'UPI' && (
+                <div>
+                  <label className="block text-xs font-bold text-gray-700 mb-1">Merchant UPI ID</label>
+                  <input
+                    type="text"
+                    value={gw.upiId}
+                    onChange={(e) =>
+                      setBuilderForm((prev) => ({
+                        ...prev,
+                        paymentGatewayConfig: { ...prev.paymentGatewayConfig, upiId: e.target.value },
+                      }))
+                    }
+                    placeholder="yourstore@upi"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-[#b7004d]/20 focus:border-[#b7004d]"
+                  />
+                </div>
+              )}
+
+              {gw.provider !== 'PLATFORM' && (
+                <label className="flex items-center justify-between p-3.5 rounded-xl border border-gray-200 bg-gray-50/50 cursor-pointer select-none">
+                  <div>
+                    <span className="block text-xs font-bold text-gray-800">Enable Custom Payment Gateway</span>
+                    <span className="block text-[11px] text-gray-500">
+                      Route customer checkout payments to your configured {gw.provider} account
+                    </span>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(gw.isActive)}
+                    onChange={(e) =>
+                      setBuilderForm((prev) => ({
+                        ...prev,
+                        paymentGatewayConfig: { ...prev.paymentGatewayConfig, isActive: e.target.checked },
+                      }))
+                    }
+                    className="w-4 h-4 accent-[#b7004d] rounded cursor-pointer"
+                  />
+                </label>
+              )}
+            </div>
+          )}
+
+          {/* Save Button */}
+          <div className="pt-3 border-t border-gray-100 flex flex-wrap items-center justify-end gap-2">
+            {shop && (
+              <button
+                type="button"
+                onClick={() => setShowWebsiteBuilder(false)}
+                className="px-4 py-2.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-xs font-bold text-gray-700 cursor-pointer"
+              >
+                Cancel
+              </button>
+            )}
+            <button
+              type="submit"
+              disabled={isSavingBuilder}
+              className="px-6 py-2.5 rounded-xl bg-[#b7004d] hover:bg-[#92003d] text-white text-xs font-bold shadow-sm flex items-center gap-2 cursor-pointer disabled:opacity-60"
+            >
+              {isSavingBuilder ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Saving...</span>
+                </>
+              ) : (
+                <>
+                  <Store className="w-4 h-4" />
+                  <span>{shop ? 'Save Website Changes' : 'Save Draft Website'}</span>
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+      </form>
+    );
+  };
 
   // Live margin calculation helper for Edit Price Modal
   const editWholesaleCost = Number(editingProduct?.product?.price ?? editingProduct?.wholesalePrice ?? 0);
@@ -750,227 +1429,241 @@ export default function DropshipperMyShop() {
             <Loader2 className="w-8 h-8 animate-spin text-[#b7004d]" />
             <p className="text-sm font-semibold text-gray-700">Loading your shop & subscription status...</p>
           </div>
-        ) : !activeSub ? (
-          /* STATE 1: NO ACTIVE SUBSCRIPTION -> PLAN CARDS */
-          <div className="space-y-5">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <div>
-                <h3 className="text-lg font-black text-gray-900 flex items-center gap-2">
-                  <Sparkles className="w-5 h-5 text-[#b7004d]" />
-                  <span>Choose Your Storefront Plan</span>
-                </h3>
-                <p className="text-xs text-gray-500">
-                  Free plans activate immediately. Paid plans are processed securely via Razorpay.
-                </p>
-              </div>
-            </div>
-            {renderPlanCards(false)}
-          </div>
         ) : !shop ? (
-          /* STATE 2: ACTIVE SUBSCRIPTION, NO SHOP YET -> CREATE SHOP FORM */
-          <div className="max-w-2xl mx-auto bg-white rounded-3xl border border-gray-100 shadow-xs p-6 sm:p-8 space-y-6">
-            <div className="flex items-start gap-3 pb-4 border-b border-gray-100">
-              <div className="w-11 h-11 rounded-2xl bg-pink-50 text-[#b7004d] flex items-center justify-center shrink-0">
-                <Store className="w-5 h-5" />
-              </div>
-              <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="text-lg font-black text-gray-900">Create Your Hosted Shop</h3>
-                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
-                    {effectivePlan?.name || 'Active Plan'}
-                  </span>
+          /* STATE 1: NO SHOP YET -> DRAFT-FIRST WEBSITE BUILDER + OPTIONAL PLANS */
+          <div className="space-y-6">
+            {!showWebsiteBuilder ? (
+              <div className="bg-white rounded-3xl border border-pink-200 shadow-xs p-6 sm:p-8 flex flex-col md:flex-row md:items-center justify-between gap-6">
+                <div className="space-y-2 max-w-2xl">
+                  <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-bold">
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>Draft-First Studio • No Plan Needed to Start</span>
+                  </div>
+                  <h3 className="text-xl font-black text-gray-900">Build Your Branded Storefront First</h3>
+                  <p className="text-xs sm:text-sm text-gray-600 leading-relaxed">
+                    Design your store name, logo, custom domain, legal policies, and payment gateway in{' '}
+                    <strong>Draft Mode</strong> for free. Preview it anytime and pick a plan only when you&apos;re ready to Go Live!
+                  </p>
                 </div>
-                <p className="text-xs text-gray-500 mt-0.5">
-                  Customize your brand identity and claim your public storefront URL.
-                </p>
-              </div>
-            </div>
-
-            <form onSubmit={handleCreateShop} className="space-y-4">
-              <div>
-                <label className="block text-xs font-bold text-gray-700 mb-1">Shop Name *</label>
-                <input
-                  type="text"
-                  required
-                  value={createForm.shopName}
-                  onChange={(e) => {
-                    const nextName = e.target.value;
-                    setCreateForm((prev) => ({
-                      ...prev,
-                      shopName: nextName,
-                      slug: slugEdited ? prev.slug : slugifyShopName(nextName),
-                    }));
-                  }}
-                  placeholder="e.g. Aura Trends Studio"
-                  className="w-full px-4 py-2.5 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#b7004d]/30 focus:border-[#b7004d]"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-gray-700 mb-1">Public Storefront Slug *</label>
-                <div className="flex items-center rounded-xl border border-gray-200 overflow-hidden focus-within:ring-2 focus-within:ring-[#b7004d]/30 focus-within:border-[#b7004d]">
-                  <span className="px-3 py-2.5 bg-gray-50 text-xs font-mono text-gray-500 border-r border-gray-200 shrink-0">
-                    /shop/
-                  </span>
-                  <input
-                    type="text"
-                    required
-                    value={createForm.slug}
-                    onChange={(e) => {
-                      setSlugEdited(true);
-                      setCreateForm((prev) => ({ ...prev, slug: slugifyShopName(e.target.value) }));
+                <div className="flex flex-wrap items-center gap-3 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBuilderForm(EMPTY_BUILDER_FORM);
+                      setShowWebsiteBuilder(true);
                     }}
-                    placeholder="aura-trends-studio"
-                    className="w-full px-3 py-2.5 text-sm font-mono focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-gray-700 mb-1">Shop Description</label>
-                <textarea
-                  rows={3}
-                  value={createForm.description}
-                  onChange={(e) => setCreateForm((prev) => ({ ...prev, description: e.target.value }))}
-                  placeholder="Tell customers about your curated collection..."
-                  className="w-full px-4 py-2.5 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#b7004d]/30 focus:border-[#b7004d]"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-bold text-gray-700 mb-1">Logo Image URL</label>
-                  <input
-                    type="url"
-                    value={createForm.logoUrl}
-                    onChange={(e) => setCreateForm((prev) => ({ ...prev, logoUrl: e.target.value }))}
-                    placeholder="https://..."
-                    className="w-full px-4 py-2.5 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#b7004d]/30 focus:border-[#b7004d]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-gray-700 mb-1">Hero Banner URL</label>
-                  <input
-                    type="url"
-                    value={createForm.bannerUrl}
-                    onChange={(e) => setCreateForm((prev) => ({ ...prev, bannerUrl: e.target.value }))}
-                    placeholder="https://..."
-                    className="w-full px-4 py-2.5 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#b7004d]/30 focus:border-[#b7004d]"
-                  />
-                </div>
-              </div>
-
-              <button
-                type="submit"
-                disabled={isCreatingShop}
-                className="w-full py-3 rounded-2xl bg-[#b7004d] hover:bg-[#92003d] text-white text-sm font-bold shadow-md shadow-[#b7004d]/20 flex items-center justify-center gap-2 transition cursor-pointer disabled:opacity-60"
-              >
-                {isCreatingShop ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>Creating Your Shop...</span>
-                  </>
-                ) : (
-                  <>
+                    className="px-6 py-3 rounded-2xl bg-[#b7004d] hover:bg-[#92003d] text-white text-sm font-bold shadow-md shadow-[#b7004d]/20 flex items-center gap-2 cursor-pointer transition"
+                  >
                     <Store className="w-4 h-4" />
-                    <span>Launch My Hosted Shop</span>
-                  </>
-                )}
-              </button>
-            </form>
+                    <span>Build Your Website</span>
+                  </button>
+                </div>
+              </div>
+            ) : (
+              renderWebsiteBuilderForm()
+            )}
+
+            {!activeSub && (
+              <div className="space-y-4">
+                <div>
+                  <h3 className="text-lg font-black text-gray-900 flex items-center gap-2">
+                    <Crown className="w-5 h-5 text-[#b7004d]" />
+                    <span>Storefront Subscription Plans</span>
+                  </h3>
+                  <p className="text-xs text-gray-500">
+                    Optional right now — you can build your draft website first, or activate a plan anytime.
+                  </p>
+                </div>
+                {renderPlanCards(false)}
+              </div>
+            )}
           </div>
         ) : (
-          /* STATE 3: ACTIVE SHOP DASHBOARD */
+          /* STATE 2: SHOP EXISTS (DRAFT OR ACTIVE) */
           <div className="space-y-6">
+            {/* Draft Mode Banner with Preview & Go Live CTA */}
+            {shop.status === 'DRAFT' && (
+              <div className="rounded-3xl bg-gradient-to-r from-amber-50 via-orange-50/70 to-pink-50 border border-amber-200 p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4 shadow-xs">
+                <div className="space-y-1">
+                  <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300 text-[11px] font-extrabold uppercase">
+                    <span>Draft Mode</span>
+                  </div>
+                  <h3 className="text-base sm:text-lg font-black text-gray-900">
+                    Your website is saved as a Draft
+                  </h3>
+                  <p className="text-xs text-gray-600">
+                    Preview your storefront privately or publish it live to customers worldwide.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                  <a
+                    href={`/shop/${shop.slug}?preview=1`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-4 py-2.5 rounded-xl bg-white hover:bg-gray-50 text-gray-800 border border-gray-200 text-xs font-bold flex items-center gap-1.5 shadow-2xs transition"
+                  >
+                    <Eye className="w-3.5 h-3.5 text-[#b7004d]" />
+                    <span>Preview Draft</span>
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBuilderForm(shopToBuilderForm(shop));
+                      setShowWebsiteBuilder((prev) => !prev);
+                    }}
+                    className="px-4 py-2.5 rounded-xl bg-white hover:bg-pink-50 text-[#b7004d] border border-pink-200 text-xs font-bold flex items-center gap-1.5 shadow-2xs transition cursor-pointer"
+                  >
+                    <Palette className="w-3.5 h-3.5" />
+                    <span>{showWebsiteBuilder ? 'Hide Builder' : 'Edit Website'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isGoingLive}
+                    onClick={handleGoLive}
+                    className="px-5 py-2.5 rounded-xl bg-[#b7004d] hover:bg-[#92003d] text-white text-xs font-bold shadow-md shadow-[#b7004d]/20 flex items-center gap-1.5 transition cursor-pointer disabled:opacity-60"
+                  >
+                    {isGoingLive ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Rocket className="w-3.5 h-3.5" />
+                    )}
+                    <span>Go Live & Publish Website</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
             {/* Subscription & Quota Strip */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
               {/* Quota Card */}
               <div className="lg:col-span-7 bg-white rounded-3xl border border-gray-100 shadow-xs p-6 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-extrabold bg-[#b7004d]/10 text-[#b7004d] border border-[#b7004d]/20">
-                      <Crown className="w-3.5 h-3.5" />
-                      <span>{effectivePlan?.name || 'Active Plan'}</span>
-                    </span>
-                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-gray-100 text-gray-700">
-                      <Calendar className="w-3 h-3" />
-                      <span>Expires: {formatDate(activeSub.endAt)}</span>
-                    </span>
-                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
-                      <Percent className="w-3 h-3" />
-                      <span>{commissionPct}% Withdrawal Fee</span>
-                    </span>
-                  </div>
-                </div>
+                {activeSub ? (
+                  <>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-extrabold bg-[#b7004d]/10 text-[#b7004d] border border-[#b7004d]/20">
+                          <Crown className="w-3.5 h-3.5" />
+                          <span>{effectivePlan?.name || 'Active Plan'}</span>
+                        </span>
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-gray-100 text-gray-700">
+                          <Calendar className="w-3 h-3" />
+                          <span>Expires: {formatDate(activeSub.endAt)}</span>
+                        </span>
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
+                          <Percent className="w-3 h-3" />
+                          <span>{commissionPct}% Withdrawal Fee</span>
+                        </span>
+                      </div>
+                    </div>
 
-                <div className="space-y-2">
-                  <div className="flex items-baseline justify-between">
-                    <span className="text-xs font-bold text-gray-700 uppercase tracking-wide">Product Quota Usage</span>
-                    <span className="text-sm font-black text-gray-900">
-                      {usedQuota} / {totalQuota || '∞'} <span className="text-xs font-medium text-gray-500">Products Used</span>
-                    </span>
-                  </div>
-                  <div className="w-full h-3 bg-gray-100 rounded-full overflow-hidden">
-                    <div
-                      className={`h-full rounded-full transition-all duration-500 ${
-                        quotaPct >= 90
-                          ? 'bg-rose-600'
-                          : quotaPct >= 70
-                          ? 'bg-amber-500'
-                          : 'bg-gradient-to-r from-[#b7004d] to-emerald-500'
-                      }`}
-                      style={{ width: `${totalQuota > 0 ? quotaPct : 10}%` }}
-                    />
-                  </div>
-                </div>
+                    <div className="space-y-2">
+                      <div className="flex items-baseline justify-between">
+                        <span className="text-xs font-bold text-gray-700 uppercase tracking-wide">Product Quota Usage</span>
+                        <span className="text-sm font-black text-gray-900">
+                          {usedQuota} / {totalQuota || '∞'} <span className="text-xs font-medium text-gray-500">Products Used</span>
+                        </span>
+                      </div>
+                      <div className="w-full h-3 bg-gray-100 rounded-full overflow-hidden">
+                        <div
+                          className={`h-full rounded-full transition-all duration-500 ${
+                            quotaPct >= 90
+                              ? 'bg-rose-600'
+                              : quotaPct >= 70
+                              ? 'bg-amber-500'
+                              : 'bg-gradient-to-r from-[#b7004d] to-emerald-500'
+                          }`}
+                          style={{ width: `${totalQuota > 0 ? quotaPct : 10}%` }}
+                        />
+                      </div>
+                    </div>
 
-                <div className="flex flex-wrap items-center gap-2.5 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => setShowTopUpModal(true)}
-                    className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold flex items-center gap-1.5 shadow-xs transition cursor-pointer"
-                  >
-                    <Zap className="w-3.5 h-3.5" />
-                    <span>Buy Top-Up</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setShowPlansModal(true)}
-                    className="px-4 py-2 rounded-xl bg-[#b7004d] hover:bg-[#92003d] text-white text-xs font-bold flex items-center gap-1.5 shadow-xs transition cursor-pointer"
-                  >
-                    <Crown className="w-3.5 h-3.5" />
-                    <span>Renew / Upgrade Plan</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => navigate('/dropshipper-wholesale-catalog')}
-                    className="px-4 py-2 rounded-xl bg-gray-100 hover:bg-pink-50 text-gray-700 hover:text-[#b7004d] text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Browse Wholesale Catalog</span>
-                  </button>
-                </div>
+                    <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => setShowTopUpModal(true)}
+                        className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold flex items-center gap-1.5 shadow-xs transition cursor-pointer"
+                      >
+                        <Zap className="w-3.5 h-3.5" />
+                        <span>Buy Top-Up</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPlanDomainType(shop.domainType || 'SUBDOMAIN');
+                          setPendingGoLiveAfterPlan(false);
+                          setShowPlansModal(true);
+                        }}
+                        className="px-4 py-2 rounded-xl bg-[#b7004d] hover:bg-[#92003d] text-white text-xs font-bold flex items-center gap-1.5 shadow-xs transition cursor-pointer"
+                      >
+                        <Crown className="w-3.5 h-3.5" />
+                        <span>Renew / Upgrade Plan</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => navigate('/dropshipper-wholesale-catalog')}
+                        className="px-4 py-2 rounded-xl bg-gray-100 hover:bg-pink-50 text-gray-700 hover:text-[#b7004d] text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Browse Wholesale Catalog</span>
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <div className="flex flex-col justify-between h-full gap-4">
+                    <div className="space-y-1.5">
+                      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-gray-100 text-gray-700">
+                        <Crown className="w-3.5 h-3.5 text-[#b7004d]" />
+                        <span>No Active Plan</span>
+                      </span>
+                      <h4 className="text-base font-black text-gray-900">Activate a Plan to Go Live</h4>
+                      <p className="text-xs text-gray-500">
+                        Your draft storefront is saved. Choose a subscription plan to publish your website live and unlock product slots.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPlanDomainType(shop.domainType || 'SUBDOMAIN');
+                          setPendingGoLiveAfterPlan(true);
+                          setShowPlansModal(true);
+                        }}
+                        className="px-5 py-2.5 rounded-xl bg-[#b7004d] hover:bg-[#92003d] text-white text-xs font-bold flex items-center gap-1.5 shadow-xs transition cursor-pointer"
+                      >
+                        <Crown className="w-3.5 h-3.5" />
+                        <span>Choose Plan & Go Live</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Public Storefront Link Card */}
               <div className="lg:col-span-5 bg-white rounded-3xl border border-gray-100 shadow-xs p-6 flex flex-col justify-between gap-4">
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-gray-500 uppercase tracking-wide">Public Storefront Link</span>
+                    <span className="text-xs font-bold text-gray-500 uppercase tracking-wide">
+                      {shop.status === 'DRAFT' ? 'Draft Preview Link' : 'Public Storefront Link'}
+                    </span>
                     <button
                       type="button"
-                      onClick={() => setShowBrandingEditor((prev) => !prev)}
+                      onClick={() => {
+                        setBuilderForm(shopToBuilderForm(shop));
+                        setShowWebsiteBuilder((prev) => !prev);
+                      }}
                       className="text-xs font-bold text-[#b7004d] hover:underline flex items-center gap-1 cursor-pointer"
                     >
                       <Palette className="w-3.5 h-3.5" />
-                      <span>{showBrandingEditor ? 'Hide Editor' : 'Edit Branding'}</span>
+                      <span>{showWebsiteBuilder ? 'Hide Builder' : 'Edit Website'}</span>
                     </button>
                   </div>
                   <div className="p-3 rounded-2xl bg-pink-50/60 border border-pink-100 font-mono text-xs text-[#4a2135] truncate">
-                    {publicPath}
+                    {shop.domainType === 'CUSTOM_DOMAIN' && shop.customDomain ? shop.customDomain : publicPath}
                   </div>
                   <p className="text-[11px] text-gray-500">
-                    Share this link with buyers on WhatsApp, Instagram, or ads. No login required to browse.
+                    {shop.status === 'DRAFT'
+                      ? 'Only you can view the ?preview=1 link until you publish live.'
+                      : 'Share this link with buyers on WhatsApp, Instagram, or ads. No login required to browse.'}
                   </p>
                 </div>
 
@@ -984,107 +1677,20 @@ export default function DropshipperMyShop() {
                     <span>{copiedUrl ? 'Copied!' : 'Copy Link'}</span>
                   </button>
                   <a
-                    href={publicPath}
+                    href={shop.status === 'DRAFT' ? `${publicPath}?preview=1` : publicPath}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="py-2.5 px-3 rounded-xl bg-pink-50 hover:bg-pink-100 text-[#b7004d] border border-pink-200 text-xs font-bold flex items-center justify-center gap-1.5 transition"
                   >
                     <ExternalLink className="w-3.5 h-3.5" />
-                    <span>Open Store</span>
+                    <span>{shop.status === 'DRAFT' ? 'Preview Draft' : 'Open Store'}</span>
                   </a>
                 </div>
               </div>
             </div>
 
-            {/* Toggleable Branding Editor */}
-            {showBrandingEditor && (
-              <form
-                onSubmit={handleUpdateShop}
-                className="bg-white rounded-3xl border border-pink-200 shadow-xs p-6 space-y-4 animate-in fade-in duration-200"
-              >
-                <div className="flex items-center justify-between pb-3 border-b border-gray-100">
-                  <h3 className="text-sm font-black text-gray-900 flex items-center gap-2">
-                    <Palette className="w-4 h-4 text-[#b7004d]" />
-                    <span>Edit Storefront Branding</span>
-                  </h3>
-                  <button
-                    type="button"
-                    onClick={() => setShowBrandingEditor(false)}
-                    className="p-1 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100 cursor-pointer"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-xs font-bold text-gray-700 mb-1">Shop Name</label>
-                    <input
-                      type="text"
-                      required
-                      value={editForm.shopName}
-                      onChange={(e) => setEditForm((prev) => ({ ...prev, shopName: e.target.value }))}
-                      className="w-full px-3.5 py-2 rounded-xl border border-gray-200 text-sm focus:outline-none focus:border-[#b7004d]"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-gray-700 mb-1">URL Slug</label>
-                    <input
-                      type="text"
-                      required
-                      value={editForm.slug}
-                      onChange={(e) => setEditForm((prev) => ({ ...prev, slug: slugifyShopName(e.target.value) }))}
-                      className="w-full px-3.5 py-2 rounded-xl border border-gray-200 text-sm font-mono focus:outline-none focus:border-[#b7004d]"
-                    />
-                  </div>
-                  <div className="sm:col-span-2">
-                    <label className="block text-xs font-bold text-gray-700 mb-1">Description</label>
-                    <textarea
-                      rows={2}
-                      value={editForm.description}
-                      onChange={(e) => setEditForm((prev) => ({ ...prev, description: e.target.value }))}
-                      className="w-full px-3.5 py-2 rounded-xl border border-gray-200 text-sm focus:outline-none focus:border-[#b7004d]"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-gray-700 mb-1">Logo URL</label>
-                    <input
-                      type="url"
-                      value={editForm.logoUrl}
-                      onChange={(e) => setEditForm((prev) => ({ ...prev, logoUrl: e.target.value }))}
-                      className="w-full px-3.5 py-2 rounded-xl border border-gray-200 text-sm focus:outline-none focus:border-[#b7004d]"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-gray-700 mb-1">Banner URL</label>
-                    <input
-                      type="url"
-                      value={editForm.bannerUrl}
-                      onChange={(e) => setEditForm((prev) => ({ ...prev, bannerUrl: e.target.value }))}
-                      className="w-full px-3.5 py-2 rounded-xl border border-gray-200 text-sm focus:outline-none focus:border-[#b7004d]"
-                    />
-                  </div>
-                </div>
-
-                <div className="flex justify-end gap-2 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowBrandingEditor(false)}
-                    className="px-4 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-xs font-bold text-gray-700 cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={isUpdatingShop}
-                    className="px-5 py-2 rounded-xl bg-[#b7004d] hover:bg-[#92003d] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
-                  >
-                    {isUpdatingShop && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                    <span>Save Branding</span>
-                  </button>
-                </div>
-              </form>
-            )}
+            {/* Toggleable Website Builder */}
+            {showWebsiteBuilder && renderWebsiteBuilderForm()}
 
             {/* Shop Products Table */}
             <div className="bg-white rounded-3xl border border-gray-100 shadow-xs overflow-hidden">
@@ -1136,6 +1742,7 @@ export default function DropshipperMyShop() {
                         <th className="px-4 py-3 font-bold">Wholesale</th>
                         <th className="px-4 py-3 font-bold">Selling Price</th>
                         <th className="px-4 py-3 font-bold">Margin</th>
+                        <th className="px-4 py-3 font-bold">Delivery Mode</th>
                         <th className="px-4 py-3 font-bold">Status</th>
                         <th className="px-6 py-3 font-bold text-right">Actions</th>
                       </tr>
@@ -1181,6 +1788,24 @@ export default function DropshipperMyShop() {
                               >
                                 {margin >= 0 ? `+₹${margin.toLocaleString('en-IN')}` : `-₹${Math.abs(margin).toLocaleString('en-IN')}`}
                               </span>
+                            </td>
+                            <td className="px-4 py-3.5">
+                              <button
+                                type="button"
+                                disabled={updatingDeliveryId === item.id}
+                                onClick={() => handleToggleDeliveryMode(item)}
+                                title="Click to toggle delivery mode"
+                                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold border transition cursor-pointer disabled:opacity-50 ${
+                                  item.deliveryMode === 'SELF_DELIVER'
+                                    ? 'bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100'
+                                    : 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                                }`}
+                              >
+                                <Truck className="w-3 h-3" />
+                                <span>
+                                  {item.deliveryMode === 'SELF_DELIVER' ? 'Self Delivery' : 'Platform Logistics'}
+                                </span>
+                              </button>
                             </td>
                             <td className="px-4 py-3.5">
                               <button

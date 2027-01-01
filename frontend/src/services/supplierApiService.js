@@ -637,6 +637,31 @@ export function downloadShippingLabel(orderId) {
   window.open(url, '_blank');
 }
 
+export async function downloadPackingSlip(orderId) {
+  const token = getAuthToken();
+  const impersonateId = getActiveImpersonateId();
+  const res = await fetch(`${API_BASE_URL}/supplier/orders/${orderId}/packing-slip`, {
+    method: 'GET',
+    headers: {
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(impersonateId ? { 'X-Impersonate-Supplier-Id': impersonateId } : {}),
+    },
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ error: 'Failed to download packing slip' }));
+    throw new Error(err.error || err.message || 'Failed to download packing slip');
+  }
+  const blob = await res.blob();
+  const url = window.URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `PackingSlip-${orderId}.pdf`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.URL.revokeObjectURL(url);
+}
+
 export async function downloadBatchShippingLabels(orderIds) {
   const token = getAuthToken();
   const impersonateId = getActiveImpersonateId();
@@ -941,6 +966,7 @@ export default {
   fetchSupplierAnalytics,
   downloadOrderInvoice,
   downloadShippingLabel,
+  downloadPackingSlip,
   downloadBatchShippingLabels,
   bulkUpdateSupplierOrderStatus,
   fetchSupplierReturns,

@@ -52,8 +52,11 @@ export default function AppBottomNav({ activeNav, active, onNavigate, role = 're
   ];
 
   return (
-    <nav className="md:hidden fixed bottom-0 left-0 w-full z-50 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl rounded-t-[1.75rem] shadow-[0_-8px_30px_rgba(0,0,0,0.08)] border-t border-gray-100 dark:border-slate-800 pb-safe">
-      <div className="max-w-md mx-auto grid grid-cols-5 items-center px-1 py-1.5">
+    <nav
+      aria-label="Mobile navigation"
+      className="md:hidden fixed bottom-0 left-0 w-full z-50 bg-white/95 backdrop-blur-md shadow-[0_-6px_24px_-6px_rgba(26,22,24,0.1)] border-t border-[#e6dfd8]"
+    >
+      <div className="max-w-md mx-auto grid grid-cols-5 items-center px-1.5 py-1.5">
         {navItems.map((item) => {
           const isActive = effectiveActive === item.id;
           return (
@@ -61,37 +64,38 @@ export default function AppBottomNav({ activeNav, active, onNavigate, role = 're
               key={item.id}
               type="button"
               onClick={() => handleNavClick(item.id, item.path)}
-              className={`flex flex-col items-center justify-center py-1 md:py-1.5 px-0.5 md:px-2 min-w-0 transition-all duration-200 active:scale-95 hover:scale-105 cursor-pointer group ${
+              aria-current={isActive ? 'page' : undefined}
+              className={`flex flex-col items-center justify-center py-1 px-0.5 min-w-0 transition-colors active:scale-95 cursor-pointer group ${
                 isActive
-                  ? 'text-[#FF3F6C]'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-[#FF3F6C]'
+                  ? 'text-[#b90041]'
+                  : 'text-[#5e5559] hover:text-[#1a1618]'
               }`}
               title={item.label}
             >
               <div
-                className={`flex items-center justify-center relative w-9 h-7 sm:w-11 sm:h-8 md:w-14 md:h-9 rounded-xl md:rounded-2xl transition-all duration-200 ${
+                className={`flex items-center justify-center relative w-10 h-7 rounded-full transition-colors ${
                   isActive
-                    ? 'bg-[#FF3F6C]/10 text-[#FF3F6C]'
-                    : 'group-hover:bg-slate-100 dark:group-hover:bg-slate-800'
+                    ? 'bg-[#fdf1f5] text-[#b90041]'
+                    : 'group-hover:bg-[#f3efe9]'
                 }`}
               >
                 <span
-                  className="material-symbols-outlined text-[20px] sm:text-2xl md:text-[25px] transition-transform"
+                  className="material-symbols-outlined text-[20px] transition-transform"
                   style={isActive ? { fontVariationSettings: "'FILL' 1" } : {}}
                 >
                   {item.icon}
                 </span>
                 {item.badge && (
-                  <span className="absolute -top-1 -right-1 md:-top-1.5 md:-right-1.5 bg-[#FF3F6C] text-white text-[7.5px] md:text-[9px] font-extrabold px-1 md:px-1.5 py-0.2 rounded-full leading-tight shadow-sm">
+                  <span className="absolute -top-1 -right-1 bg-[#b90041] text-white text-[8px] font-bold px-1 rounded-full leading-tight">
                     {item.badge}
                   </span>
                 )}
               </div>
               <span
-                className={`text-[8.5px] sm:text-[9.5px] md:text-xs tracking-tight md:tracking-normal truncate w-full text-center leading-tight mt-0.5 md:mt-1 ${
+                className={`text-[10px] tracking-tight truncate w-full text-center leading-tight mt-0.5 ${
                   isActive
-                    ? 'font-bold text-[#FF3F6C]'
-                    : 'font-medium opacity-80 group-hover:opacity-100'
+                    ? 'font-bold text-[#b90041]'
+                    : 'font-medium text-[#5e5559]'
                 }`}
               >
                 {item.label}

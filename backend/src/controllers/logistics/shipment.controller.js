@@ -7,6 +7,56 @@ import {
   splitShipmentIntoPackages,
 } from '../../services/logistics/warehouseOps.service.js';
 
+function maskPhoneLast4(value) {
+  if (value === undefined || value === null || value === '') return value;
+  const str = String(value).trim();
+  if (!str) return value;
+  const digits = str.replace(/\D/g, '');
+  if (digits.length <= 4) return 'XXXX';
+  return `${'X'.repeat(Math.max(6, digits.length - 4))}${digits.slice(-4)}`;
+}
+
+function maskShippingAddress(addr) {
+  if (!addr) return addr;
+  let parsed = addr;
+  let wasString = false;
+  if (typeof addr === 'string') {
+    try {
+      parsed = JSON.parse(addr);
+      wasString = true;
+    } catch {
+      return addr;
+    }
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    return addr;
+  }
+  const masked = { ...parsed };
+  if (masked.phone) masked.phone = maskPhoneLast4(masked.phone);
+  if (masked.mobile) masked.mobile = maskPhoneLast4(masked.mobile);
+  return wasString ? JSON.stringify(masked) : masked;
+}
+
+export function sanitizeHubShipment(s) {
+  if (!s || typeof s !== 'object') return s;
+  const { deliveryOtp, ...safe } = s;
+  if (safe.shippingAddressSnapshot) {
+    safe.shippingAddressSnapshot = maskShippingAddress(safe.shippingAddressSnapshot);
+  }
+  if (safe.shippingAddress) {
+    safe.shippingAddress = maskShippingAddress(safe.shippingAddress);
+  }
+  if (safe.order && typeof safe.order === 'object') {
+    safe.order = {
+      ...safe.order,
+      ...(safe.order.shippingAddress !== undefined
+        ? { shippingAddress: maskShippingAddress(safe.order.shippingAddress) }
+        : {}),
+    };
+  }
+  return safe;
+}
+
 export const getShipments = async (req, res) => {
   try {
     const { page = 1, limit = 20, status, search, partnerId, warehouseId } = req.query;
@@ -55,8 +105,43 @@ export const getShipments = async (req, res) => {
         page: pageNumber,
         totalPages: Math.ceil(totalCount / take),
       },
-      data: shipments,
+      data: shipments.map(sanitizeHubShipment),
     });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+export const lookupShipmentByBarcode = async (req, res) => {
+  try {
+    const code = String(req.params.code || '').trim();
+    if (!code) {
+      return res.status(400).json({ success: false, message: 'Barcode or tracking code is required.' });
+    }
+
+    const shipment = await prisma.logisticsShipment.findFirst({
+      where: {
+        isDeleted: false,
+        OR: [
+          { awbNumber: { equals: code, mode: 'insensitive' } },
+          { shipmentNumber: { equals: code, mode: 'insensitive' } },
+          { orderId: code },
+          { packages: { some: { barcode: { equals: code, mode: 'insensitive' } } } },
+        ],
+      },
+      include: {
+        order: true,
+        warehouse: true,
+        packages: true,
+        trackingEvents: { orderBy: { eventTime: 'asc' } },
+      },
+    });
+
+    if (!shipment) {
+      return res.status(404).json({ success: false, message: 'No shipment found for scanned barcode.' });
+    }
+
+    return res.status(200).json({ success: true, shipment: sanitizeHubShipment(shipment) });
   } catch (error) {
     return res.status(500).json({ success: false, message: error.message });
   }
@@ -83,7 +168,7 @@ export const getShipmentById = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Shipment not found' });
     }
 
-    return res.status(200).json({ success: true, data: shipment });
+    return res.status(200).json({ success: true, data: sanitizeHubShipment(shipment) });
   } catch (error) {
     return res.status(500).json({ success: false, message: error.message });
   }

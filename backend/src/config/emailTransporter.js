@@ -68,8 +68,63 @@ if (hasSmtpConfig) {
   console.warn("⚠️ SMTP credentials not configured in environment (SMTP_USER/SMTP_PASS). Email delivery will be disabled.");
 }
 
+export function buildResendPayload({ from, to, subject, html, text }) {
+  const defaultFrom = process.env.EMAIL_FROM || (smtpUser ? `"MShoppy" <${smtpUser}>` : 'MShoppy <onboarding@resend.dev>');
+  let toArray = [];
+  if (Array.isArray(to)) {
+    toArray = to.map((item) => String(item).trim()).filter(Boolean);
+  } else if (typeof to === 'string' && to.trim()) {
+    toArray = to.split(',').map((item) => item.trim()).filter(Boolean);
+  }
+
+  const payload = {
+    from: from || defaultFrom,
+    to: toArray,
+    subject: String(subject || ''),
+  };
+
+  if (html !== undefined && html !== null) {
+    payload.html = html;
+  }
+  if (text !== undefined && text !== null) {
+    payload.text = text;
+  }
+
+  return payload;
+}
+
 export const transporter = {
-  sendMail: async (options) => {
+  sendMail: async (options = {}) => {
+    const resendApiKey = process.env.RESEND_API_KEY?.trim();
+    if (resendApiKey) {
+      const payload = buildResendPayload(options);
+      if (Array.isArray(options.attachments) && options.attachments.length > 0) {
+        payload.attachments = options.attachments.map((att) => ({
+          filename: att.filename,
+          content: Buffer.isBuffer(att.content) ? att.content.toString('base64') : att.content,
+        }));
+      }
+
+      const response = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${resendApiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(10_000),
+      });
+
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const message = data?.message || data?.error || `Resend API error (${response.status})`;
+        console.error("❌ Resend Send Mail Error:", message);
+        throw new Error(message);
+      }
+
+      return { messageId: data.id, provider: 'resend' };
+    }
+
     if (realTransporter) {
       try {
         if (!options.from) {

@@ -41,6 +41,51 @@ export const getUploadDir = (subfolder = '') => {
   }
 };
 
+const MIME_TO_SAFE_EXT = {
+  'image/jpeg': '.jpg',
+  'image/jpg': '.jpg',
+  'image/png': '.png',
+  'image/webp': '.webp',
+  'image/gif': '.gif',
+  'video/mp4': '.mp4',
+  'video/webm': '.webm',
+  'application/pdf': '.pdf',
+  'text/csv': '.csv',
+};
+
+const MIME_TO_ALLOWED_EXTS = {
+  'image/jpeg': ['.jpg', '.jpeg'],
+  'image/jpg': ['.jpg', '.jpeg'],
+  'image/png': ['.png'],
+  'image/webp': ['.webp'],
+  'image/gif': ['.gif'],
+  'video/mp4': ['.mp4'],
+  'video/webm': ['.webm'],
+  'application/pdf': ['.pdf'],
+  'text/csv': ['.csv'],
+  'video/quicktime': ['.mov'],
+  'video/x-msvideo': ['.avi'],
+  'video/mpeg': ['.mpeg', '.mpg'],
+  'video/3gpp': ['.3gp'],
+};
+
+const SPF_MIME_TO_SAFE_EXT = {
+  ...MIME_TO_SAFE_EXT,
+  'video/quicktime': '.mov',
+  'video/x-msvideo': '.avi',
+  'video/mpeg': '.mpeg',
+  'video/3gpp': '.3gp',
+};
+
+function hasMatchingMimeAndExtension(file, allowedMimeTypes) {
+  if (!file || !allowedMimeTypes.includes(file.mimetype)) {
+    return false;
+  }
+  const ext = path.extname(file.originalname || '').toLowerCase();
+  const allowedExts = MIME_TO_ALLOWED_EXTS[file.mimetype];
+  return Boolean(ext && Array.isArray(allowedExts) && allowedExts.includes(ext));
+}
+
 // Storage configuration with dynamic destination resolution (no top-level mkdirSync)
 const storage = multer.diskStorage({
   destination: (req, file, cb) => {
@@ -52,20 +97,24 @@ const storage = multer.diskStorage({
     }
   },
   filename: (req, file, cb) => {
-    const ext = path.extname(file.originalname);
-    const sanitizedName = path.basename(file.originalname, ext).replace(/[^a-zA-Z0-9]/g, '_');
+    const safeExt = SPF_MIME_TO_SAFE_EXT[file.mimetype];
+    if (!safeExt) {
+      return cb(new Error('Unsupported file MIME type'));
+    }
+    const rawExt = path.extname(file.originalname || '');
+    const sanitizedName = path.basename(file.originalname || 'file', rawExt).replace(/[^a-zA-Z0-9]/g, '_') || 'file';
     const uniqueSuffix = `${Date.now()}-${Math.round(Math.random() * 1e9)}`;
-    cb(null, `${sanitizedName}-${uniqueSuffix}${ext}`);
+    cb(null, `${sanitizedName}-${uniqueSuffix}${safeExt}`);
   },
 });
 
 // File filter (accept images only)
 const fileFilter = (req, file, cb) => {
   const allowedMimeTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/jpg'];
-  if (allowedMimeTypes.includes(file.mimetype)) {
+  if (hasMatchingMimeAndExtension(file, allowedMimeTypes)) {
     cb(null, true);
   } else {
-    cb(new Error('Only image files (jpeg, png, webp) are allowed!'), false);
+    cb(new Error('Only image files (jpeg, png, webp) with matching extensions are allowed!'), false);
   }
 };
 
@@ -85,13 +134,14 @@ const assetFileFilter = (req, file, cb) => {
     'image/png',
     'image/webp',
     'image/jpg',
+    'image/gif',
     'application/pdf',
-    'text/csv'
+    'text/csv',
   ];
-  if (allowed.includes(file.mimetype)) {
+  if (hasMatchingMimeAndExtension(file, allowed)) {
     cb(null, true);
   } else {
-    cb(new Error('File format not supported. Allowed: images, PDF, and CSV.'), false);
+    cb(new Error('File format not supported or extension mismatches MIME type. Allowed: images, PDF, and CSV.'), false);
   }
 };
 
@@ -99,8 +149,9 @@ export const uploadAssetMedia = multer({
   storage,
   fileFilter: assetFileFilter,
   limits: {
-    fileSize: 10 * 1024 * 1024 // 10MB
-  }
+    fileSize: 10 * 1024 * 1024, // 10MB
+    files: 1,
+  },
 });
 
 // Dedicated Avatar Storage (uploads/avatars/)
@@ -114,10 +165,12 @@ const avatarStorage = multer.diskStorage({
     }
   },
   filename: (req, file, cb) => {
-    const ext = path.extname(file.originalname);
-    const sanitizedName = path.basename(file.originalname, ext).replace(/[^a-zA-Z0-9]/g, '_');
+    const safeExt = MIME_TO_SAFE_EXT[file.mimetype];
+    if (!safeExt) {
+      return cb(new Error('Unsupported avatar MIME type'));
+    }
     const uniqueSuffix = `avatar-${Date.now()}-${Math.round(Math.random() * 1e9)}`;
-    cb(null, `${uniqueSuffix}${ext}`);
+    cb(null, `${uniqueSuffix}${safeExt}`);
   },
 });
 
@@ -144,10 +197,10 @@ const spfProofFileFilter = (req, file, cb) => {
     'video/mpeg',
     'video/3gpp',
   ];
-  if (allowedMimeTypes.includes(file.mimetype) || file.mimetype.startsWith('image/') || file.mimetype.startsWith('video/')) {
+  if (hasMatchingMimeAndExtension(file, allowedMimeTypes)) {
     cb(null, true);
   } else {
-    cb(new Error('Only image (JPG, PNG, WEBP) or video (MP4, MOV, WEBM) proof files are allowed!'), false);
+    cb(new Error('Only image (JPG, PNG, WEBP) or video (MP4, MOV, WEBM) proof files with matching extensions are allowed!'), false);
   }
 };
 

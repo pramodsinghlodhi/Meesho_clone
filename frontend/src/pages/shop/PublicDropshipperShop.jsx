@@ -1,14 +1,18 @@
 import { useState, useEffect } from 'react';
-import { useParams, Link } from 'react-router-dom';
+import { useParams, useSearchParams, Link } from 'react-router-dom';
 import { getPublicDropshipperShopApi } from '../../services/dropshipperPlansService';
-import { Store, ShoppingBag, ArrowLeft, Loader2, ShieldCheck } from 'lucide-react';
+import { Store, ShoppingBag, ArrowLeft, Loader2, ShieldCheck, Truck, FileText, X, Eye } from 'lucide-react';
 
 export default function PublicDropshipperShop() {
   const { slug } = useParams();
+  const [searchParams] = useSearchParams();
+  const isPreview = searchParams.get('preview') === '1' || searchParams.get('preview') === 'true';
+
   const [loading, setLoading] = useState(true);
   const [shop, setShop] = useState(null);
   const [products, setProducts] = useState([]);
   const [unavailable, setUnavailable] = useState(false);
+  const [activePolicyModal, setActivePolicyModal] = useState(null);
 
   useEffect(() => {
     let isMounted = true;
@@ -24,7 +28,7 @@ export default function PublicDropshipperShop() {
       setLoading(true);
       setUnavailable(false);
       try {
-        const res = await getPublicDropshipperShopApi(slug);
+        const res = await getPublicDropshipperShopApi(slug, { preview: isPreview });
         if (!isMounted) return;
         const resolvedShop = res?.shop || res?.data?.shop || (res?.data?.slug ? res.data : null);
         const resolvedProducts = res?.products || res?.data?.products || resolvedShop?.products || [];
@@ -49,7 +53,23 @@ export default function PublicDropshipperShop() {
     return () => {
       isMounted = false;
     };
-  }, [slug]);
+  }, [slug, isPreview]);
+
+  useEffect(() => {
+    if (!shop) return;
+    const titleName = shop.shopName || shop.name || 'Hosted Storefront';
+    document.title = `${titleName} — Online Store`;
+
+    if (shop.faviconUrl) {
+      let link = document.querySelector("link[rel='icon']") || document.querySelector("link[rel*='icon']");
+      if (!link) {
+        link = document.createElement('link');
+        link.rel = 'icon';
+        document.head.appendChild(link);
+      }
+      link.href = shop.faviconUrl;
+    }
+  }, [shop]);
 
   if (loading) {
     return (
@@ -86,9 +106,23 @@ export default function PublicDropshipperShop() {
   const shopName = shop.shopName || shop.name || 'Hosted Storefront';
   const bannerUrl = shop.bannerUrl || '';
   const logoUrl = shop.logoUrl || '';
+  const isDraft = String(shop.status || '').toUpperCase() === 'DRAFT';
+
+  const policies = [
+    { id: 'privacy', label: 'Privacy Policy', content: shop.privacyPolicy },
+    { id: 'terms', label: 'Terms & Conditions', content: shop.termsConditions },
+    { id: 'logistics', label: 'Logistics Policy', content: shop.logisticsPolicy },
+  ].filter((p) => Boolean(p.content && String(p.content).trim()));
 
   return (
-    <div className="min-h-screen bg-[#f8f9fb] pb-16">
+    <div className="min-h-screen bg-[#f8f9fb] flex flex-col">
+      {isDraft && (
+        <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2 text-center text-xs font-bold flex items-center justify-center gap-2">
+          <Eye className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+          <span>Draft Preview Mode — Only visible to you</span>
+        </div>
+      )}
+
       {/* Top slim bar */}
       <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-gray-100">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-14 flex items-center justify-between">
@@ -155,7 +189,7 @@ export default function PublicDropshipperShop() {
       </section>
 
       {/* Product Grid */}
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8">
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 pb-16 flex-1 w-full">
         {products.length === 0 ? (
           <div className="bg-white rounded-3xl border border-gray-100 p-14 text-center space-y-2 shadow-xs">
             <ShoppingBag className="w-9 h-9 text-gray-300 mx-auto" />
@@ -172,7 +206,8 @@ export default function PublicDropshipperShop() {
                 ? prod.images[0]
                 : prod.images || item.image || '/placeholder.png';
               const price = Number(item.sellingPrice ?? prod.price ?? 0);
-              const mrp = Number(prod.mrp ?? 0);
+              const mrp = Number(prod.originalPrice ?? prod.mrp ?? 0);
+              const isSelfDeliver = item.deliveryMode === 'SELF_DELIVER';
 
               return (
                 <Link
@@ -180,13 +215,23 @@ export default function PublicDropshipperShop() {
                   to={`/product?id=${encodeURIComponent(productId)}`}
                   className="bg-white rounded-2xl border border-gray-100 overflow-hidden shadow-xs hover:shadow-md hover:border-pink-200 transition-all group flex flex-col"
                 >
-                  <div className="aspect-square bg-gray-50 overflow-hidden">
+                  <div className="aspect-square bg-gray-50 overflow-hidden relative">
                     <img
                       src={img}
                       alt={title}
                       loading="lazy"
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                     />
+                    <span
+                      className={`absolute top-2.5 left-2.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold shadow-xs border ${
+                        isSelfDeliver
+                          ? 'bg-indigo-50/95 text-indigo-700 border-indigo-200'
+                          : 'bg-emerald-50/95 text-emerald-700 border-emerald-200'
+                      }`}
+                    >
+                      <Truck className="w-2.5 h-2.5" />
+                      <span>{isSelfDeliver ? 'Seller Delivery' : 'Platform Express'}</span>
+                    </span>
                   </div>
                   <div className="p-3.5 flex-1 flex flex-col justify-between gap-2">
                     <h3 className="text-xs sm:text-sm font-bold text-gray-800 line-clamp-2 group-hover:text-[#b7004d] transition-colors">
@@ -209,6 +254,57 @@ export default function PublicDropshipperShop() {
           </div>
         )}
       </main>
+
+      {/* Storefront Footer */}
+      <footer className="bg-white border-t border-gray-100 py-6 px-4 sm:px-6 lg:px-8">
+        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-gray-500">
+          <span className="font-semibold text-gray-700">© {new Date().getFullYear()} {shopName}</span>
+          {policies.length > 0 && (
+            <div className="flex flex-wrap items-center gap-4">
+              {policies.map((pol) => (
+                <button
+                  key={pol.id}
+                  type="button"
+                  onClick={() => setActivePolicyModal(pol)}
+                  className="font-semibold text-gray-600 hover:text-[#b7004d] transition-colors cursor-pointer"
+                >
+                  {pol.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      </footer>
+
+      {/* Policy Modal */}
+      {activePolicyModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs"
+          onClick={() => setActivePolicyModal(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-3xl max-w-lg w-full max-h-[80vh] flex flex-col overflow-hidden shadow-2xl border border-gray-100"
+          >
+            <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <FileText className="w-4 h-4 text-[#b7004d]" />
+                <h3 className="text-base font-black text-gray-900">{activePolicyModal.label}</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActivePolicyModal(null)}
+                className="p-1.5 rounded-xl hover:bg-gray-100 text-gray-500 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-6 overflow-y-auto text-sm text-gray-700 whitespace-pre-wrap leading-relaxed">
+              {activePolicyModal.content}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

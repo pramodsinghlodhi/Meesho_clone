@@ -1,0 +1,157 @@
+name: Build Capacitor Android APKs
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: 'Which mobile APK(s) to build'
+        required: true
+        default: 'all'
+        type: choice
+        options:
+          - all
+          - customer
+          - supplier
+          - rider
+      backend_url:
+        description: 'Override Live Backend API URL (leave empty to use vars.MOBILE_BACKEND_URL or mobileAppsConfig.js)'
+        required: false
+        default: ''
+        type: string
+      build_type:
+        description: 'Android build type (debug works immediately; release requires ANDROID_KEYSTORE_BASE64 secret)'
+        required: true
+        default: 'debug'
+        type: choice
+        options:
+          - debug
+          - release
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-capacitor-apks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-apks:
+    name: Build Capacitor Android APKs
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Setup Java 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android 37 SDK Platform & Build-Tools
+        run: |
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          sdkmanager "platform-tools" "platforms;android-37" || sdkmanager "platform-tools" "platforms;android-36"
+          sdkmanager "build-tools;36.0.0" || sdkmanager "build-tools;35.0.0"
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Resolve Mobile Backend URL & Public Client Env
+        id: resolve_env
+        working-directory: frontend
+        env:
+          INPUT_BACKEND_URL: ${{ inputs.backend_url }}
+          VAR_BACKEND_URL: ${{ vars.MOBILE_BACKEND_URL }}
+          SECRET_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
+          VAR_APP_ID: ${{ vars.VITE_FIREBASE_APP_ID }}
+          VAR_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          VAR_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+        run: |
+          DEFAULT_URL=$(node -e "import('./src/config/mobileAppsConfig.js').then(m => console.log(m.DEFAULT_PRODUCTION_BACKEND_URL))")
+          RESOLVED_BACKEND="${INPUT_BACKEND_URL:-${VAR_BACKEND_URL:-$DEFAULT_URL}}"
+          echo "MOBILE_BACKEND_URL=$RESOLVED_BACKEND" >> "$GITHUB_ENV"
+          echo "VITE_BACKEND_URL=$RESOLVED_BACKEND" >> "$GITHUB_ENV"
+          echo "VITE_PRODUCTION_BACKEND_URL=$RESOLVED_BACKEND" >> "$GITHUB_ENV"
+          echo "VITE_CAPACITOR_APP=true" >> "$GITHUB_ENV"
+          echo "VITE_FIREBASE_API_KEY=${{ vars.VITE_FIREBASE_API_KEY || 'AIzaSyBkNsdWIycbJ4GfJnmOZJWSVur_m38UNI4' }}" >> "$GITHUB_ENV"
+          echo "VITE_FIREBASE_AUTH_DOMAIN=${{ vars.VITE_FIREBASE_AUTH_DOMAIN || 'meesho-clone-d1709.firebaseapp.com' }}" >> "$GITHUB_ENV"
+          echo "VITE_FIREBASE_PROJECT_ID=${{ vars.VITE_FIREBASE_PROJECT_ID || 'meesho-clone-d1709' }}" >> "$GITHUB_ENV"
+          echo "VITE_FIREBASE_STORAGE_BUCKET=${{ vars.VITE_FIREBASE_STORAGE_BUCKET || 'meesho-clone-d1709.firebasestorage.app' }}" >> "$GITHUB_ENV"
+          echo "VITE_FIREBASE_MESSAGING_SENDER_ID=${{ vars.VITE_FIREBASE_MESSAGING_SENDER_ID || '312973658415' }}" >> "$GITHUB_ENV"
+          echo "VITE_FIREBASE_APP_ID=${SECRET_APP_ID:-${VAR_APP_ID:-G-1XVEJNMSN0}}" >> "$GITHUB_ENV"
+          echo "VITE_SUPABASE_URL=${VAR_SUPABASE_URL:-https://supabase.hrgroupco.in}" >> "$GITHUB_ENV"
+          echo "VITE_SUPABASE_ANON_KEY=${VAR_SUPABASE_ANON_KEY:-sb_publishable_Cog63mSnnN3QNlVxNPvftt_XFjmviEv}" >> "$GITHUB_ENV"
+          echo "Using backend URL: $RESOLVED_BACKEND"
+
+      - name: Sync Web Assets & Capacitor Android Projects
+        working-directory: frontend
+        run: node scripts/prepare-capacitor.mjs --target=${{ inputs.target }}
+
+      - name: Build Android APKs
+        working-directory: frontend
+        env:
+          BUILD_TYPE: ${{ inputs.build_type }}
+          TARGET_APP: ${{ inputs.target }}
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          mkdir -p ../apk-artifacts
+          TARGETS="$TARGET_APP"
+          if [ "$TARGET_APP" = "all" ]; then
+            TARGETS="customer supplier rider"
+          fi
+
+          for T in $TARGETS; do
+            ANDROID_DIR="android-$T"
+            case "$T" in
+              customer) APK_OUT="mshoppy-customer.apk" ;;
+              supplier) APK_OUT="mshoppy-seller.apk" ;;
+              rider) APK_OUT="mshoppy-rider.apk" ;;
+            esac
+
+            echo "=== Building $APK_OUT ($BUILD_TYPE) in $ANDROID_DIR ==="
+            chmod +x "$ANDROID_DIR/gradlew"
+
+            if [ "$BUILD_TYPE" = "release" ] && [ -n "$KEYSTORE_B64" ]; then
+              printf '%s' "$KEYSTORE_B64" | base64 -d > "$ANDROID_DIR/app/release-keystore.jks"
+              (cd "$ANDROID_DIR" && ./gradlew assembleRelease --no-daemon \
+                -Pandroid.injected.signing.store.file=release-keystore.jks \
+                -Pandroid.injected.signing.store.password="$KEYSTORE_PASS" \
+                -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
+                -Pandroid.injected.signing.key.password="$KEY_PASS")
+              APK_SRC=$(find "$ANDROID_DIR/app/build/outputs/apk/release" -name "*.apk" | head -n 1)
+              rm -f "$ANDROID_DIR/app/release-keystore.jks"
+            else
+              (cd "$ANDROID_DIR" && ./gradlew assembleDebug --no-daemon)
+              APK_SRC=$(find "$ANDROID_DIR/app/build/outputs/apk/debug" -name "*.apk" | head -n 1)
+            fi
+
+            if [ -z "$APK_SRC" ] || [ ! -f "$APK_SRC" ]; then
+              echo "APK build output missing for $T" >&2
+              exit 1
+            fi
+            cp "$APK_SRC" "../apk-artifacts/$APK_OUT"
+          done
+          ls -lh ../apk-artifacts
+
+      - name: Upload APK Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: mshoppy-android-apks-${{ inputs.build_type }}
+          path: apk-artifacts/*.apk
+          retention-days: 30

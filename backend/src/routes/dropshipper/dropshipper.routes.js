@@ -56,6 +56,8 @@ import {
   getMyShop,
   createMyShop,
   updateMyShop,
+  goLiveShop,
+  verifyCustomDomainDns,
   listShopProducts,
   addShopProduct,
   updateShopProduct,
@@ -161,6 +163,8 @@ router.post('/top-ups/verify-and-activate', verifyAndActivateTopUp);
 router.get('/shop', getMyShop);
 router.post('/shop', createMyShop);
 router.put('/shop', updateMyShop);
+router.post('/shop/go-live', goLiveShop);
+router.post('/shop/verify-domain', verifyCustomDomainDns);
 router.get('/shop/products', listShopProducts);
 router.post('/shop/products', addShopProduct);
 router.put('/shop/products/:id', updateShopProduct);

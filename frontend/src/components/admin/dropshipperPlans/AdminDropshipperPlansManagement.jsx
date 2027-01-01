@@ -502,6 +502,21 @@ export default function AdminDropshipperPlansManagement() {
                                       {plan.description}
                                     </p>
                                   )}
+                                  <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                                    {plan.allowSubdomain !== false && (
+                                      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-sky-50 text-sky-700 border border-sky-200">
+                                        Subdomain
+                                      </span>
+                                    )}
+                                    {plan.allowCustomDomain && (
+                                      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-purple-50 text-purple-700 border border-purple-200">
+                                        Custom Domain
+                                        {Number(plan.customDomainExtraFee || 0) > 0
+                                          ? ` (+₹${Number(plan.customDomainExtraFee).toLocaleString('en-IN')})`
+                                          : ''}
+                                      </span>
+                                    )}
+                                  </div>
                                 </div>
                               </div>
                             </td>

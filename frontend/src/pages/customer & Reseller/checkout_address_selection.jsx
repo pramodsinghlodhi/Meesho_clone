@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { getAddresses, saveAddress } from '../../services/ecommerceService';
+import { getAddresses, saveAddress, deleteAddress } from '../../services/ecommerceService';
+import { confirmAction } from '../../utils/adminSwal';
 import INDIAN_STATES from '../../utils/indianStates';
 
 export default function CheckoutAddressSelection({ onNavigate, onBack }) {
@@ -234,6 +235,43 @@ export default function CheckoutAddressSelection({ onNavigate, onBack }) {
     }
   };
 
+  const handleDeleteAddress = async (e, addr) => {
+    e.stopPropagation();
+    const ok = await confirmAction({
+      title: 'Delete Address?',
+      text: `Remove "${addr.fullName}" (${addr.pincode}) from your saved addresses?`,
+      confirmButtonText: 'Delete',
+      danger: true,
+    });
+    if (!ok) return;
+
+    try {
+      await deleteAddress(addr.id);
+    } catch {
+      // ignore if local-only fallback address
+    }
+
+    const remaining = addresses.filter((a) => a.id !== addr.id);
+    setAddresses(remaining);
+    if (selectedAddressId === addr.id) {
+      const next = remaining[0] || null;
+      setSelectedAddressId(next ? next.id : null);
+      if (next) {
+        localStorage.setItem('mshoppy_selected_address', JSON.stringify({
+          id: next.id,
+          name: next.fullName,
+          phone: next.phone,
+          email: next.email || undefined,
+          pincode: next.pincode,
+          details: `${next.addressLine}, ${next.city}, ${next.state}`,
+        }));
+      } else {
+        localStorage.removeItem('mshoppy_selected_address');
+      }
+    }
+    triggerToast('Address removed.');
+  };
+
   const handleSelectAddress = (addr) => {
     setSelectedAddressId(addr.id);
     setAddressError('');
@@ -408,6 +446,16 @@ export default function CheckoutAddressSelection({ onNavigate, onBack }) {
                       </p>
                       <p className="text-xs text-slate-400">Phone: {addr.phone}</p>
                     </div>
+
+                    <button
+                      type="button"
+                      onClick={(e) => handleDeleteAddress(e, addr)}
+                      aria-label={`Delete address for ${addr.fullName}`}
+                      title="Delete address"
+                      className="shrink-0 p-1.5 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                    >
+                      <span className="material-symbols-outlined text-lg">delete</span>
+                    </button>
                   </div>
                 );
               })}

@@ -10,9 +10,18 @@
     "start:ssr": "node serve-ssr.mjs",
     "lint": "eslint .",
     "test": "node --test tests/*.test.js",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "cap:prepare": "node scripts/prepare-capacitor.mjs --target=all --no-sync",
+    "cap:sync:all": "node scripts/prepare-capacitor.mjs --target=all",
+    "cap:sync:customer": "node scripts/prepare-capacitor.mjs --target=customer",
+    "cap:sync:supplier": "node scripts/prepare-capacitor.mjs --target=supplier",
+    "cap:sync:rider": "node scripts/prepare-capacitor.mjs --target=rider"
   },
   "dependencies": {
+    "@capacitor/android": "^9.2.1",
+    "@capacitor/app": "^9.0.3",
+    "@capacitor/cli": "^9.2.1",
+    "@capacitor/core": "^9.2.1",
     "@fontsource-variable/geist": "^5.3.0",
     "@reduxjs/toolkit": "^2.13.0",
     "@supabase/supabase-js": "^2.117.2",

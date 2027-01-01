@@ -26,8 +26,9 @@ export const getDropshipperPlansApi = async () => {
 /**
  * 2. Create Razorpay / free order for a subscription plan
  */
-export const createPlanOrderApi = async (planId) => {
-  const response = await plansHttp.post(`${API_V1_BASE}/dropshipper/plans/create-order`, { planId });
+export const createPlanOrderApi = async (planId, domainTypeSelected) => {
+  const body = domainTypeSelected ? { planId, domainTypeSelected } : { planId };
+  const response = await plansHttp.post(`${API_V1_BASE}/dropshipper/plans/create-order`, body);
   return response.data;
 };
 
@@ -43,7 +44,10 @@ export const verifyAndActivatePlanApi = async (payload) => {
  * 4. Create Razorpay order for a product slot top-up pack
  */
 export const createTopUpOrderApi = async (packId) => {
-  const response = await plansHttp.post(`${API_V1_BASE}/dropshipper/top-ups/create-order`, { packId });
+  const response = await plansHttp.post(`${API_V1_BASE}/dropshipper/top-ups/create-order`, {
+    topUpPackId: packId,
+    packId,
+  });
   return response.data;
 };
 
@@ -76,6 +80,22 @@ export const createDropshipperShopApi = async (payload) => {
  */
 export const updateDropshipperShopApi = async (payload) => {
   const response = await plansHttp.put(`${API_V1_BASE}/dropshipper/shop`, payload);
+  return response.data;
+};
+
+/**
+ * 8b. Publish a DRAFT shop live (checks active plan & custom domain entitlement)
+ */
+export const goLiveDropshipperShopApi = async () => {
+  const response = await plansHttp.post(`${API_V1_BASE}/dropshipper/shop/go-live`);
+  return response.data;
+};
+
+/**
+ * 8c. Verify custom domain DNS (CNAME / TXT)
+ */
+export const verifyDropshipperDomainApi = async (customDomain) => {
+  const response = await plansHttp.post(`${API_V1_BASE}/dropshipper/shop/verify-domain`, { customDomain });
   return response.data;
 };
 
@@ -124,7 +144,20 @@ export const getCommissionPreviewApi = async (amount) => {
 /**
  * 14. Public unauthenticated hosted shop storefront fetch
  */
-export const getPublicDropshipperShopApi = async (slug) => {
-  const response = await axios.get(`${API_V1_BASE}/public/shops/${encodeURIComponent(slug)}`);
+export const getPublicDropshipperShopApi = async (slug, options = {}) => {
+  const { preview = false } = options;
+  const headers = {};
+  if (preview) {
+    try {
+      const token = await resolveClientAuthToken('dropshipper');
+      if (token) {
+        headers.Authorization = `Bearer ${token}`;
+      }
+    } catch {
+      // Ignore auth errors for public endpoint
+    }
+  }
+  const url = `${API_V1_BASE}/public/shops/${encodeURIComponent(slug)}${preview ? '?preview=1' : ''}`;
+  const response = await axios.get(url, { headers });
   return response.data;
 };

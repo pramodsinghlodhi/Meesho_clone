@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { verifyAuth, authorizeRole } from '../../middlewares/auth.middleware.js';
+import { verifyAuth, authorizeRole, authorizeAdminPermission } from '../../middlewares/auth.middleware.js';
 import {
   listPlans,
   createPlan,
@@ -18,6 +18,7 @@ import {
 const router = Router();
 
 router.use(verifyAuth, authorizeRole('ADMIN'));
+router.use(authorizeAdminPermission('dropshipper_plans', 'finance', 'settings'));
 
 // Plans CRUD
 router.get('/plans', listPlans);

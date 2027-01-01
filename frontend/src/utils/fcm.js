@@ -14,6 +14,8 @@ const STORAGE_TOKEN_KEY = 'mshoppy_fcm_token';
  */
 export const isPushSupported = async () => {
   if (typeof window === 'undefined') return false;
+  // Capacitor native APKs use native push rather than browser Web Push service workers.
+  if (window.Capacitor?.isNativePlatform?.()) return false;
   const hasSW = 'serviceWorker' in navigator;
   const hasNotification = 'Notification' in window;
   if (!hasSW || !hasNotification) return false;

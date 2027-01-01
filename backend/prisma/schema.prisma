@@ -189,6 +189,7 @@ model Product {
   thickness          String?
   thicknesses        String[] @default([])
   sku                String?
+  barcode            String?  @unique
   variants           Json?    @default("[]")
   specifications     Json?    @default("[]")
   videoUrl           String?  @map("video_url")
@@ -1086,6 +1087,7 @@ model LogisticsRider {
   cashLimit           Float               @default(15000.0) @map("cash_limit")
   totalDeliveries     Int                 @default(0) @map("total_deliveries")
   totalEarnings       Float               @default(0.0) @map("total_earnings")
+  servicePincodes     String[]            @default([]) @map("service_pincodes")
 
   runsheets           DeliveryRunsheet[]
   cashTransactions    RiderCashTransaction[]
@@ -1366,6 +1368,9 @@ model DropshipperPlan {
   durationDays            Int                       @default(30) @map("duration_days")
   maxProducts             Int                       @map("max_products")
   withdrawalCommissionPct Float?                    @map("withdrawal_commission_pct") // null = use global default
+  allowSubdomain          Boolean                   @default(true) @map("allow_subdomain")
+  allowCustomDomain       Boolean                   @default(false) @map("allow_custom_domain")
+  customDomainExtraFee    Float                     @default(0) @map("custom_domain_extra_fee")
   isActive                Boolean                   @default(true) @map("is_active")
   displayOrder            Int                       @default(1) @map("display_order")
 
@@ -1402,9 +1407,17 @@ model DropshipperShop {
   shopName    String                    @map("shop_name")
   slug        String                    @unique
   description String?
-  logoUrl     String?                   @map("logo_url")
-  bannerUrl   String?                   @map("banner_url")
-  status      String                    @default("ACTIVE") // ACTIVE | PAUSED | SUSPENDED
+  logoUrl                  String?                   @map("logo_url")
+  faviconUrl               String?                   @map("favicon_url")
+  bannerUrl                String?                   @map("banner_url")
+  status                   String                    @default("DRAFT") // DRAFT | ACTIVE | PAUSED | SUSPENDED
+  domainType               String                    @default("SUBDOMAIN") @map("domain_type")
+  customDomain             String?                   @unique @map("custom_domain")
+  domainVerificationStatus String                    @default("NONE") @map("domain_verification_status")
+  privacyPolicy            String?                   @db.Text @map("privacy_policy")
+  termsConditions          String?                   @db.Text @map("terms_conditions")
+  logisticsPolicy          String?                   @db.Text @map("logistics_policy")
+  paymentGatewayConfig     Json?                     @map("payment_gateway_config")
 
   products      DropshipperShopProduct[]
   subscriptions DropshipperSubscription[]
@@ -1429,6 +1442,8 @@ model DropshipperSubscription {
   amountPaid            Float                     @map("amount_paid")
   maxProductsSnapshot   Int                       @map("max_products_snapshot")
   commissionPctSnapshot Float?                    @map("commission_pct_snapshot")
+  domainTypeSelected    String                    @default("SUBDOMAIN") @map("domain_type_selected")
+  domainFeePaid         Float                     @default(0) @map("domain_fee_paid")
   startAt               DateTime                  @map("start_at")
   endAt                 DateTime                  @map("end_at")
   paymentRef            String                    @unique @map("payment_ref")
@@ -1471,6 +1486,7 @@ model DropshipperShopProduct {
   productId    String          @map("product_id")
   product      Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
   sellingPrice Float           @map("selling_price")
+  deliveryMode String          @default("PLATFORM_DELIVER") @map("delivery_mode")
   isActive     Boolean         @default(true) @map("is_active")
 
   createdAt    DateTime        @default(now()) @map("created_at")

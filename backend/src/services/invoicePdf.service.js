@@ -1,13 +1,49 @@
 import { buildInvoiceTaxDetails } from '../utils/invoiceTax.util.js';
 import PDFDocument from 'pdfkit';
+import bwipjs from 'bwip-js';
 import { maskPhoneNumber, getVirtualPilotNumber } from './telephony.service.js';
 import { ensureOrderAwb } from '../utils/awbTracking.util.js';
+
+/**
+ * Generates a scannable Code128 barcode as a PNG buffer using bwip-js.
+ * @param {string} text - Text/AWB/Order ID to encode
+ * @returns {Promise<Buffer>}
+ */
+export async function generateCode128Png(text) {
+  return bwipjs.toBuffer({
+    bcid: 'code128',
+    text: String(text || 'UNKNOWN'),
+    scale: 3,
+    height: 10,
+    includetext: true,
+    textxalign: 'center',
+    backgroundcolor: 'FFFFFF',
+  });
+}
+
+async function safeGenerateCode128Png(text) {
+  try {
+    return await generateCode128Png(text);
+  } catch (err) {
+    console.warn(`[InvoicePdfService] Failed to generate Code128 barcode for "${text}":`, err?.message || err);
+    return null;
+  }
+}
+
+function collectPdfBuffer(doc) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    doc.on('data', (chunk) => chunks.push(chunk));
+    doc.on('end', () => resolve(Buffer.concat(chunks)));
+    doc.on('error', (err) => reject(err));
+  });
+}
 
 /**
  * Draw a single 4x6 Thermal Shipping Label on the current page of doc
  * Page dimensions: 288 x 432 pt (4 x 6 inches)
  */
-export function drawThermalShippingLabelPage(doc, order, supplier = {}) {
+export function drawThermalShippingLabelPage(doc, order, supplier = {}, barcodePngBuffer = null) {
   const primarySupplierName = supplier?.storeName || supplier?.businessName || supplier?.tradeName || supplier?.fullName || supplier?.name || 'Supplier';
   const supplierGstin = supplier?.gstin || supplier?.gstDetails?.gstin || supplier?.gstNumber || '';
   const supplierAddress = supplier?.warehouseAddress || supplier?.pickupAddress || supplier?.station || supplier?.address || '';
@@ -54,17 +90,14 @@ export function drawThermalShippingLabelPage(doc, order, supplier = {}) {
   doc.fillColor('#000000').fontSize(8.5).font('Helvetica-Bold').text(`COURIER: ${courierName.toUpperCase()}`, 18, 55);
   doc.fontSize(10.5).font('Helvetica-Bold').text(`AWB: ${awbNumber}`, 18, 67);
 
-  // High-contrast Vector Barcode Box
-  doc.rect(18, 83, 252, 40).fill('#000000');
-  // Visual barcode simulation lines
-  doc.fillColor('#FFFFFF');
-  let bx = 28;
-  while (bx < 260) {
-    const barW = (bx % 7 === 0 || bx % 5 === 0) ? 2.5 : 1;
-    doc.rect(bx, 87, barW, 20).fill('#FFFFFF');
-    bx += (bx % 3 === 0) ? 4.5 : 3;
+  // Real scannable Code128 Barcode Box (with text fallback if buffer is null)
+  if (barcodePngBuffer) {
+    doc.rect(18, 81, 252, 44).fillAndStroke('#FFFFFF', '#000000');
+    doc.image(barcodePngBuffer, 24, 84, { fit: [240, 38], align: 'center', valign: 'center' });
+  } else {
+    doc.rect(18, 83, 252, 40).fill('#000000');
+    doc.fillColor('#FFFFFF').fontSize(10).font('Courier-Bold').text(`*${awbNumber}*`, 18, 98, { width: 252, align: 'center' });
   }
-  doc.fillColor('#FFFFFF').fontSize(9).font('Courier-Bold').text(`*${awbNumber}*`, 18, 110, { width: 252, align: 'center' });
 
   // Divider
   doc.moveTo(10, 129).lineTo(278, 129).lineWidth(1).stroke('#000000');
@@ -109,9 +142,9 @@ export function drawThermalShippingLabelPage(doc, order, supplier = {}) {
  * @param {Object} order - Full order object with items, product, and shipping info
  * @param {Object} supplier - Supplier profile with GSTIN, business name, address
  * @param {string} mode - 'invoice' | 'label'
- * @returns {PDFDocument} - Streaming PDFDocument instance
+ * @returns {Promise<PDFDocument>} - Streaming PDFDocument instance
  */
-export function generateOrderPdf(order, supplier = {}, mode = 'invoice') {
+export async function generateOrderPdf(order, supplier = {}, mode = 'invoice') {
   const isInvoice = mode === 'invoice';
 
   // A4 size for Invoice, 4x6 inch (288 x 432 pt) for Thermal Shipping Label
@@ -126,7 +159,10 @@ export function generateOrderPdf(order, supplier = {}, mode = 'invoice') {
   });
 
   if (!isInvoice) {
-    drawThermalShippingLabelPage(doc, order, supplier);
+    const { shipping } = ensureOrderAwb(order);
+    const awbNumber = shipping.awb || shipping.trackingNumber || `DEL-${String(order.id || 'ORDER').slice(0, 8).toUpperCase()}`;
+    const barcodePngBuffer = await safeGenerateCode128Png(awbNumber);
+    drawThermalShippingLabelPage(doc, order, supplier, barcodePngBuffer);
     doc.end();
     return doc;
   }
@@ -261,13 +297,48 @@ export function generateOrderPdf(order, supplier = {}, mode = 'invoice') {
 }
 
 /**
+ * Generates a single 4x6 Thermal Shipping Label PDF as a Buffer
+ * @param {Object} order - Full order object
+ * @param {Object} supplier - Supplier profile
+ * @returns {Promise<Buffer>}
+ */
+export async function generateShippingLabelPdf(order, supplier = {}) {
+  const { shipping } = ensureOrderAwb(order);
+  const awbNumber = shipping.awb || shipping.trackingNumber || `DEL-${String(order.id || 'ORDER').slice(0, 8).toUpperCase()}`;
+  const barcodePngBuffer = await safeGenerateCode128Png(awbNumber);
+
+  const doc = new PDFDocument({
+    size: [288, 432],
+    margin: 14,
+    info: {
+      Title: `Shipping Label - ${order.id}`,
+      Author: 'MShoppy Social Commerce',
+      Subject: 'Order Fulfillment Document',
+    },
+  });
+
+  const bufferPromise = collectPdfBuffer(doc);
+  drawThermalShippingLabelPage(doc, order, supplier, barcodePngBuffer);
+  doc.end();
+  return bufferPromise;
+}
+
+/**
  * Generates a single consolidated Multi-Page 4x6 Thermal Shipping Label PDF for Batch Printing
  * Each order is printed on its own 4x6 inch (288 x 432 pt) page
  * @param {Array<Object>} orders - Array of full order objects
  * @param {Object} supplier - Supplier profile
- * @returns {PDFDocument} - Streaming PDFDocument instance
+ * @returns {Promise<PDFDocument>} - Streaming PDFDocument instance
  */
-export function generateBatchShippingLabelsPdf(orders = [], supplier = {}) {
+export async function generateBatchShippingLabelsPdf(orders = [], supplier = {}) {
+  const barcodeBuffers = await Promise.all(
+    orders.map((order) => {
+      const { shipping } = ensureOrderAwb(order);
+      const awbNumber = shipping.awb || shipping.trackingNumber || `DEL-${String(order.id || 'ORDER').slice(0, 8).toUpperCase()}`;
+      return safeGenerateCode128Png(awbNumber);
+    })
+  );
+
   const doc = new PDFDocument({
     size: [288, 432],
     margin: 14,
@@ -282,9 +353,130 @@ export function generateBatchShippingLabelsPdf(orders = [], supplier = {}) {
     if (index > 0) {
       doc.addPage({ size: [288, 432], margin: 14 });
     }
-    drawThermalShippingLabelPage(doc, order, supplier);
+    drawThermalShippingLabelPage(doc, order, supplier, barcodeBuffers[index]);
   });
 
   doc.end();
   return doc;
+}
+
+/**
+ * Generates an A4 Packing Slip PDF buffer with a real bwip-js Code128 barcode
+ * @param {Object} order - Full order object with items, user, and shipping info
+ * @param {Object} supplier - Supplier profile
+ * @returns {Promise<Buffer>}
+ */
+export async function generatePackingSlipPdf(order, supplier = {}) {
+  const primarySupplierName = supplier?.storeName || supplier?.businessName || supplier?.tradeName || supplier?.fullName || supplier?.name || 'Supplier';
+  const { shipping } = ensureOrderAwb(order);
+
+  const orderId = String(order.id || 'ORDER');
+  const awbNumber = shipping.awb || shipping.trackingNumber || orderId;
+  const barcodePngBuffer = await safeGenerateCode128Png(awbNumber);
+
+  const orderDate = order.createdAt
+    ? new Date(order.createdAt).toLocaleDateString('en-IN')
+    : new Date().toLocaleDateString('en-IN');
+  const paymentMethod = String(order.paymentMethod || 'COD').toUpperCase();
+  const paymentType = paymentMethod === 'COD' ? 'COD' : 'PREPAID';
+  const items = Array.isArray(order.items) ? order.items : [];
+  const computedTotal = items.length > 0
+    ? items.reduce((sum, it) => sum + (Number(it.price ?? it.unitPrice ?? 0) * Number(it.quantity || 1)), 0)
+    : Number(order.totalAmount || 0);
+  const totalAmount = computedTotal;
+
+  const customerName = shipping.fullName || shipping.name || order.user?.fullName || order.user?.name || 'Valued Customer';
+  const rawCustomerPhone = shipping.phone || order.user?.phone || '';
+  const customerPhone = maskPhoneNumber(rawCustomerPhone);
+  const addressParts = [
+    shipping.addressLine1 || shipping.street || shipping.address || shipping.details,
+    shipping.addressLine2,
+    shipping.city,
+    shipping.state,
+    shipping.pincode || shipping.pin,
+  ].filter(Boolean);
+  const fullDeliveryAddress = addressParts.join(', ') || 'Address on file';
+
+  const doc = new PDFDocument({
+    size: 'A4',
+    margin: 36,
+    info: {
+      Title: `Packing Slip - ${orderId}`,
+      Author: 'MShoppy Social Commerce',
+      Subject: 'Order Packing Slip',
+    },
+  });
+
+  const bufferPromise = collectPdfBuffer(doc);
+
+  // Header
+  doc.rect(36, 36, 523, 42).fill('#0F172A');
+  doc.fillColor('#FFFFFF').fontSize(16).font('Helvetica-Bold').text('PACKING SLIP', 48, 45);
+  doc.fontSize(9.5).font('Helvetica').text(`Seller: ${primarySupplierName}`, 48, 63);
+  doc.fontSize(9).font('Helvetica-Bold').text(paymentType, 430, 52, { width: 115, align: 'right' });
+
+  // Barcode Section
+  if (barcodePngBuffer) {
+    doc.rect(36, 90, 250, 58).fillAndStroke('#FFFFFF', '#CBD5E1');
+    doc.image(barcodePngBuffer, 46, 95, { fit: [230, 48], align: 'center', valign: 'center' });
+  } else {
+    doc.rect(36, 90, 250, 58).fillAndStroke('#F8FAFC', '#CBD5E1');
+    doc.fillColor('#0F172A').fontSize(11).font('Courier-Bold').text(`*${awbNumber}*`, 46, 114, { width: 230, align: 'center' });
+  }
+
+  // Order Metadata
+  doc.fillColor('#0F172A').fontSize(9.5).font('Helvetica-Bold').text('ORDER DETAILS', 310, 92);
+  doc.font('Helvetica').fontSize(8.5).fillColor('#334155');
+  doc.text(`Order ID: #${orderId.toUpperCase()}`, 310, 108);
+  doc.text(`Order Date: ${orderDate}`, 310, 121);
+  doc.text(`Payment Type: ${paymentType}`, 310, 134);
+  doc.font('Helvetica-Bold').fillColor('#0F172A').text(`Total Amount: Rs. ${totalAmount.toLocaleString('en-IN')}`, 310, 147);
+
+  // Divider
+  doc.moveTo(36, 166).lineTo(559, 166).lineWidth(1).stroke('#CBD5E1');
+
+  // Ship To Section
+  doc.fillColor('#0F172A').fontSize(10).font('Helvetica-Bold').text('SHIP TO:', 36, 178);
+  doc.fontSize(9.5).font('Helvetica-Bold').text(customerName, 36, 194);
+  doc.fontSize(8.5).font('Helvetica').fillColor('#334155');
+  doc.text(`Phone: ${customerPhone}`, 36, 208);
+  doc.text(`Address: ${fullDeliveryAddress}`, 36, 221, { width: 523 });
+
+  // Items Table Header
+  const tableTop = 264;
+  doc.rect(36, tableTop, 523, 22).fill('#F1F5F9');
+  doc.fillColor('#0F172A').fontSize(8.5).font('Helvetica-Bold');
+  doc.text('#', 44, tableTop + 7);
+  doc.text('PRODUCT NAME', 66, tableTop + 7);
+  doc.text('SKU / BARCODE', 300, tableTop + 7);
+  doc.text('QTY', 425, tableTop + 7);
+  doc.text('UNIT PRICE', 475, tableTop + 7, { width: 76, align: 'right' });
+
+  // Items Rows
+  let y = tableTop + 30;
+  items.forEach((item, index) => {
+    if (y > 740) {
+      doc.addPage();
+      y = 48;
+    }
+    const productName = String(item.product?.title || item.title || 'Product').slice(0, 55);
+    const skuOrBarcode = String(item.product?.sku || item.sku || item.product?.barcode || item.barcode || 'N/A');
+    const qty = Number(item.quantity || 1);
+    const unitPrice = Number(item.price ?? item.unitPrice ?? 0);
+
+    doc.fillColor('#334155').font('Helvetica').fontSize(8.5);
+    doc.text(String(index + 1), 44, y);
+    doc.text(productName, 66, y, { width: 225 });
+    doc.text(skuOrBarcode, 300, y, { width: 115 });
+    doc.text(String(qty), 425, y);
+    doc.text(`Rs. ${unitPrice.toLocaleString('en-IN')}`, 475, y, { width: 76, align: 'right' });
+    y += 24;
+  });
+
+  doc.moveTo(36, y + 4).lineTo(559, y + 4).lineWidth(0.5).stroke('#CBD5E1');
+  doc.fillColor('#64748B').fontSize(8).font('Helvetica')
+    .text(`Packed by ${primarySupplierName} • Thank you for shopping with MShoppy`, 36, y + 16, { width: 523, align: 'center' });
+
+  doc.end();
+  return bufferPromise;
 }

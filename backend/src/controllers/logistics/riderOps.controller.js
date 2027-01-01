@@ -15,6 +15,77 @@ import {
   getVirtualPilotNumber,
   initiateCallBridge,
 } from '../../services/telephony.service.js';
+import { rankNearbyDrivers } from '../../utils/geoDispatch.util.js';
+
+function maskPhoneLast4(value) {
+  if (value === undefined || value === null || value === '') return value;
+  const str = String(value).trim();
+  if (!str) return value;
+  const digits = str.replace(/\D/g, '');
+  if (digits.length <= 4) return 'XXXX';
+  return `${'X'.repeat(Math.max(6, digits.length - 4))}${digits.slice(-4)}`;
+}
+
+function maskShippingAddressPhones(addr) {
+  if (!addr) return addr;
+  let parsed = addr;
+  let wasString = false;
+  if (typeof addr === 'string') {
+    try {
+      parsed = JSON.parse(addr);
+      wasString = true;
+    } catch {
+      return addr;
+    }
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    return addr;
+  }
+  const masked = { ...parsed };
+  if (masked.phone) masked.phone = maskPhoneLast4(masked.phone);
+  if (masked.mobile) masked.mobile = maskPhoneLast4(masked.mobile);
+  return wasString ? JSON.stringify(masked) : masked;
+}
+
+function sanitizeRunsheetShipment(s) {
+  if (!s || typeof s !== 'object') return s;
+  const { deliveryOtp, ...safe } = s;
+  if (safe.shippingAddressSnapshot) {
+    safe.shippingAddressSnapshot = maskShippingAddressPhones(safe.shippingAddressSnapshot);
+  }
+  if (safe.order && typeof safe.order === 'object') {
+    safe.order = {
+      ...safe.order,
+      ...(safe.order.shippingAddress !== undefined
+        ? { shippingAddress: maskShippingAddressPhones(safe.order.shippingAddress) }
+        : {}),
+    };
+  }
+  return safe;
+}
+
+async function verifyShipmentsBelongToWarehouse(warehouseId, shipmentIds) {
+  const uniqueIds = [...new Set((Array.isArray(shipmentIds) ? shipmentIds : []).filter(Boolean))];
+  if (!warehouseId || uniqueIds.length === 0) {
+    return {
+      valid: false,
+      status: 400,
+      message: 'warehouseId and a non-empty shipmentIds array are required.',
+    };
+  }
+  const matching = await prisma.logisticsShipment.findMany({
+    where: { id: { in: uniqueIds }, warehouseId },
+    select: { id: true },
+  });
+  if (matching.length !== uniqueIds.length) {
+    return {
+      valid: false,
+      status: 403,
+      message: 'One or more shipments do not belong to the specified warehouse.',
+    };
+  }
+  return { valid: true, uniqueIds };
+}
 
 /**
  * Strips deliveryOtp before returning shipment payloads to the Rider App
@@ -50,16 +121,158 @@ function sanitizeShipmentForRider(s) {
 export const createRunsheetController = async (req, res) => {
   try {
     const { warehouseId, riderId, shipmentIds } = req.body;
+    const scopeCheck = await verifyShipmentsBelongToWarehouse(warehouseId, shipmentIds);
+    if (!scopeCheck.valid) {
+      return res.status(scopeCheck.status).json({ success: false, message: scopeCheck.message });
+    }
+
     const result = await createDeliveryRunsheet({
       warehouseId,
       riderId,
-      shipmentIds,
+      shipmentIds: scopeCheck.uniqueIds,
       managerEmail: req.user?.email || 'HUB_MANAGER',
     });
     return res.status(201).json({
       success: true,
       message: `Delivery Runsheet ${result.runsheet.runsheetNumber} created for ${result.assignedCount} parcel(s).`,
       data: result,
+    });
+  } catch (error) {
+    return res.status(400).json({ success: false, message: error.message });
+  }
+};
+
+async function findRankedNearbyRiders({ warehouseId, pincode, radiusKm = 5, lat, lon }) {
+  const parsedRadius = Number(radiusKm);
+  const maxRadiusKm = Number.isFinite(parsedRadius) && parsedRadius > 0 ? parsedRadius : 5;
+
+  let originLat = lat !== undefined && lat !== null && lat !== '' ? Number(lat) : null;
+  let originLon = lon !== undefined && lon !== null && lon !== '' ? Number(lon) : null;
+  if (!Number.isFinite(originLat)) originLat = null;
+  if (!Number.isFinite(originLon)) originLon = null;
+
+  let destinationPincode = pincode ? String(pincode).trim() : '';
+
+  if (warehouseId && (originLat === null || originLon === null || !destinationPincode)) {
+    const warehouse = await prisma.logisticsWarehouse.findUnique({
+      where: { id: warehouseId },
+      select: {
+        id: true,
+        name: true,
+        warehouseCode: true,
+        pincode: true,
+        latitude: true,
+        longitude: true,
+      },
+    });
+    if (warehouse) {
+      if (originLat === null && Number.isFinite(warehouse.latitude)) originLat = warehouse.latitude;
+      if (originLon === null && Number.isFinite(warehouse.longitude)) originLon = warehouse.longitude;
+      if (!destinationPincode && warehouse.pincode) destinationPincode = warehouse.pincode;
+    }
+  }
+
+  const riders = await prisma.logisticsRider.findMany({
+    where: {
+      isOnline: true,
+      kycStatus: 'APPROVED',
+    },
+    include: {
+      profile: { select: { fullName: true, phone: true } },
+      assignedWarehouse: { select: { id: true, name: true, pincode: true } },
+      _count: {
+        select: {
+          runsheets: { where: { status: { in: ['OPEN', 'IN_PROGRESS'] } } },
+        },
+      },
+    },
+  });
+
+  const normalizedRiders = riders.map((r) => ({
+    ...r,
+    name: r.profile?.fullName || r.riderCode,
+    phone: r.profile?.phone || null,
+  }));
+
+  const ranked = rankNearbyDrivers({
+    originLat,
+    originLon,
+    destinationPincode,
+    riders: normalizedRiders,
+    maxRadiusKm,
+  });
+
+  return {
+    radiusKm: maxRadiusKm,
+    origin: {
+      warehouseId: warehouseId || null,
+      lat: originLat,
+      lon: originLon,
+      pincode: destinationPincode || null,
+    },
+    riders: ranked,
+  };
+}
+
+/**
+ * GET /api/logistics/riders/nearby
+ * Returns online KYC-approved riders ranked by 1-5 km radius & pincode match
+ */
+export const getNearbyRiders = async (req, res) => {
+  try {
+    const { warehouseId, pincode, radiusKm = 5, lat, lon } = req.query;
+    const result = await findRankedNearbyRiders({ warehouseId, pincode, radiusKm, lat, lon });
+    return res.status(200).json({
+      success: true,
+      radiusKm: result.radiusKm,
+      origin: result.origin,
+      riders: result.riders,
+    });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+/**
+ * POST /api/logistics/runsheets/auto-assign
+ * Ranks nearby online KYC-approved drivers and creates a DeliveryRunsheet for the top-ranked rider
+ */
+export const autoAssignNearestDriver = async (req, res) => {
+  try {
+    const { warehouseId, shipmentIds, pincode, radiusKm = 5 } = req.body;
+    const scopeCheck = await verifyShipmentsBelongToWarehouse(warehouseId, shipmentIds);
+    if (!scopeCheck.valid) {
+      return res.status(scopeCheck.status).json({
+        success: false,
+        message: scopeCheck.message,
+      });
+    }
+
+    const { origin, riders } = await findRankedNearbyRiders({ warehouseId, pincode, radiusKm });
+    const hasLocationCriteria = (origin.lat !== null && origin.lon !== null) || Boolean(origin.pincode);
+    const eligibleRiders = hasLocationCriteria
+      ? riders.filter((r) => r.withinRadius === true || r.pincodeMatch === true)
+      : riders;
+
+    if (!eligibleRiders.length) {
+      return res.status(404).json({
+        success: false,
+        message: 'No online KYC-approved drivers available near this warehouse/pincode.',
+      });
+    }
+
+    const topRider = eligibleRiders[0];
+    const result = await createDeliveryRunsheet({
+      warehouseId,
+      riderId: topRider.id,
+      shipmentIds: scopeCheck.uniqueIds,
+      managerEmail: req.user?.email || 'HUB_MANAGER',
+    });
+
+    return res.status(201).json({
+      success: true,
+      runsheet: result.runsheet,
+      assignedRider: topRider,
     });
   } catch (error) {
     return res.status(400).json({ success: false, message: error.message });
@@ -93,13 +306,17 @@ export const listRunsheetsController = async (req, res) => {
             status: true,
             paymentMethod: true,
             codAmount: true,
-            deliveryOtp: true,
           },
         },
       },
     });
 
-    return res.status(200).json({ success: true, count: runsheets.length, data: runsheets });
+    const sanitized = runsheets.map((rs) => ({
+      ...rs,
+      shipments: Array.isArray(rs.shipments) ? rs.shipments.map(sanitizeRunsheetShipment) : rs.shipments,
+    }));
+
+    return res.status(200).json({ success: true, count: sanitized.length, data: sanitized });
   } catch (error) {
     return res.status(500).json({ success: false, message: error.message });
   }

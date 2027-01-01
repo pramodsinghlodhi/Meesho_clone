@@ -33,13 +33,16 @@ async function storeKycAsset(dataOrUrl, filename) {
 export const loginStandalonePortal = async (req, res) => {
   try {
     const portalType = String(req.body?.portalType || 'HUB_MANAGER').toUpperCase();
-    const uid = req.user.id;
-    const email = req.user.email;
+    const uid = req.user?.id;
+    if (!uid) {
+      return res.status(401).json({
+        success: false,
+        message: 'Authentication required.',
+      });
+    }
 
-    const profile = await prisma.profile.findFirst({
-      where: {
-        OR: [{ id: uid }, ...(email ? [{ email: email.toLowerCase() }] : [])],
-      },
+    const profile = await prisma.profile.findUnique({
+      where: { id: uid },
       include: {
         riderProfile: {
           include: { assignedWarehouse: true },

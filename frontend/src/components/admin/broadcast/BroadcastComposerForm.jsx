@@ -181,7 +181,7 @@ export default function BroadcastComposerForm({
             type="button"
             onClick={onSend}
             disabled={sending || !form.title?.trim() || !form.body?.trim()}
-            className="w-full py-3 rounded-xl bg-[#b7004d] hover:bg-[#9a0041] text-white shadow-sm text-sm font-bold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 transition-all active:scale-[0.99]"
+            className="w-full h-12 min-h-[48px] py-3.5 px-5 rounded-xl bg-[#b7004d] hover:bg-[#9a0041] text-white shadow-sm text-sm font-bold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 transition-all active:scale-[0.99]"
           >
             <Send className="w-4 h-4" />
             {sending ? 'Dispatching Broadcast...' : `Send Broadcast to ${recipientCount} Users 📢`}

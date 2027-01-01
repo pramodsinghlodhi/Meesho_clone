@@ -1,4 +1,5 @@
 import { useState, useMemo } from 'react';
+import { ChevronDown, ChevronUp, Search, X, ShieldCheck } from 'lucide-react';
 
 const FILTER_CATEGORIES = [
   'Women Tshirts',
@@ -24,13 +25,13 @@ const FILTER_CATEGORIES = [
 const GENDER_OPTIONS = ['Boys', 'Girls', 'Men', 'Women'];
 
 const COLOR_OPTIONS = [
-  { name: 'Black', hex: '#111827' },
-  { name: 'White', hex: '#f8fafc', border: true },
-  { name: 'Red', hex: '#ef4444' },
-  { name: 'Blue', hex: '#3b82f6' },
-  { name: 'Pink', hex: '#ec4899' },
-  { name: 'Green', hex: '#10b981' },
-  { name: 'Yellow', hex: '#eab308' },
+  { name: 'Black', hex: '#1a1618' },
+  { name: 'White', hex: '#ffffff', border: true },
+  { name: 'Red', hex: '#d1263c' },
+  { name: 'Blue', hex: '#2856c9' },
+  { name: 'Pink', hex: '#d93870' },
+  { name: 'Green', hex: '#0b6e4f' },
+  { name: 'Yellow', hex: '#d69e1e' },
 ];
 
 const APPAREL_SIZES = ['S', 'M', 'L', 'XL', 'XXL', 'Free Size'];
@@ -39,12 +40,12 @@ const PRICE_RANGES = [
   { label: 'Under ₹299', max: 299 },
   { label: '₹300 - ₹499', min: 300, max: 499 },
   { label: '₹500 - ₹999', min: 500, max: 999 },
-  { label: '₹1000 & Above', min: 1000 },
+  { label: '₹1,000 & Above', min: 1000 },
 ];
 const RATING_OPTIONS = [
-  { label: '4.0★ & Above', min: 4.0 },
-  { label: '3.5★ & Above', min: 3.5 },
-  { label: '3.0★ & Above', min: 3.0 },
+  { label: '4.0 & Above', min: 4.0 },
+  { label: '3.5 & Above', min: 3.5 },
+  { label: '3.0 & Above', min: 3.0 },
 ];
 const DISCOUNT_OPTIONS = [
   { label: '10% and above', min: 10 },
@@ -52,6 +53,27 @@ const DISCOUNT_OPTIONS = [
   { label: '30% and above', min: 30 },
   { label: '50% and above', min: 50 },
 ];
+
+function FilterAccordion({ title, isOpen, onToggle, children }) {
+  return (
+    <div className="py-4 border-b border-[#e6dfd8]">
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={isOpen}
+        className="w-full flex items-center justify-between text-xs font-bold uppercase tracking-[0.06em] text-[#1a1618] cursor-pointer hover:text-[#b90041] transition-colors"
+      >
+        <span>{title}</span>
+        {isOpen ? (
+          <ChevronUp className="w-4 h-4 text-[#73686d]" strokeWidth={2} />
+        ) : (
+          <ChevronDown className="w-4 h-4 text-[#73686d]" strokeWidth={2} />
+        )}
+      </button>
+      {isOpen && <div className="pt-3">{children}</div>}
+    </div>
+  );
+}
 
 export default function ProductFilterSidebar({
   filters,
@@ -69,10 +91,8 @@ export default function ProductFilterSidebar({
     price: true,
     rating: false,
     color: false,
-    fabric: false,
     size: false,
     discount: false,
-    mall: false,
   });
 
   const toggleSection = (key) => {
@@ -102,429 +122,394 @@ export default function ProductFilterSidebar({
   }, [filters]);
 
   const content = (
-    <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 space-y-5 text-slate-800 dark:text-slate-200 text-xs shadow-2xs">
+    <div className="bg-white border border-[#e6dfd8] rounded-xl px-4 py-1 text-[#1a1618] text-xs">
       {/* Header */}
-      <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
+      <div className="flex items-center justify-between py-4 border-b border-[#e6dfd8]">
         <div>
-          <h3 className="font-headline font-black text-sm uppercase tracking-wider text-slate-900 dark:text-white flex items-center gap-1.5">
-            <span>FILTERS</span>
+          <h3 className="font-headline font-bold text-sm tracking-tight text-[#1a1618] flex items-center gap-2">
+            <span>Filters</span>
             {activeFiltersCount > 0 && (
-              <span className="w-5 h-5 rounded-full bg-[#9f0038] text-white text-[10px] font-bold flex items-center justify-center">
+              <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-[#b90041] text-white text-[10px] font-bold inline-flex items-center justify-center tabular-nums">
                 {activeFiltersCount}
               </span>
             )}
           </h3>
-          <p className="text-[11px] text-slate-400 mt-0.5">{totalCount}+ Products</p>
+          <p className="text-[11px] text-[#73686d] mt-0.5 tabular-nums">
+            {totalCount.toLocaleString()} items shown
+          </p>
         </div>
         {activeFiltersCount > 0 && (
           <button
             type="button"
             onClick={onClearAll}
-            className="text-[#9f0038] hover:underline font-bold text-xs cursor-pointer"
+            className="text-[#b90041] hover:underline font-semibold text-xs cursor-pointer"
           >
-            Clear All
+            Clear all
           </button>
         )}
       </div>
 
-      {/* 1. Category Filter Accordion */}
-      <div className="space-y-2.5 pb-4 border-b border-slate-100 dark:border-slate-800">
-        <button
-          type="button"
-          onClick={() => toggleSection('category')}
-          className="w-full flex items-center justify-between font-bold text-xs text-slate-900 dark:text-white cursor-pointer"
-        >
-          <span>Category</span>
-          <span className="material-symbols-outlined text-sm transition-transform duration-200">
-            {expandedSections.category ? 'expand_less' : 'expand_more'}
-          </span>
-        </button>
-
-        {expandedSections.category && (
-          <div className="space-y-2 pt-1 animate-in fade-in">
-            {/* Search within category */}
-            <div className="relative">
-              <span className="material-symbols-outlined text-sm text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2">
-                search
-              </span>
-              <input
-                type="text"
-                value={catSearch}
-                onChange={(e) => setCatSearch(e.target.value)}
-                placeholder="Search category"
-                className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg pl-8 pr-2.5 py-1.5 text-xs focus:outline-none focus:border-[#9f0038]"
-              />
-            </div>
-
-            {/* Checkbox list */}
-            <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
-              {filteredCategories.map((cat) => {
-                const isChecked = filters.categories?.includes(cat);
-                return (
-                  <label
-                    key={cat}
-                    className="flex items-center gap-2 cursor-pointer hover:text-slate-950 dark:hover:text-white group py-0.5"
-                  >
-                    <input
-                      type="checkbox"
-                      checked={isChecked}
-                      onChange={() => {
-                        const next = isChecked
-                          ? filters.categories.filter((c) => c !== cat)
-                          : [...(filters.categories || []), cat];
-                        onFilterChange('categories', next);
-                      }}
-                      className="rounded border-slate-300 text-[#9f0038] focus:ring-[#9f0038] cursor-pointer"
-                    />
-                    <span className={`text-[11.5px] truncate ${isChecked ? 'font-bold text-[#9f0038]' : 'text-slate-600 dark:text-slate-300'}`}>
-                      {cat}
-                    </span>
-                  </label>
-                );
-              })}
-            </div>
-
-            {FILTER_CATEGORIES.length > 8 && !catSearch && (
-              <button
-                type="button"
-                onClick={() => setShowAllCats(!showAllCats)}
-                className="text-[#9f0038] hover:underline text-[11px] font-bold cursor-pointer pt-1"
-              >
-                {showAllCats ? '- Show Less' : '+ Show More'}
-              </button>
-            )}
+      {/* 1. Category */}
+      <FilterAccordion
+        title="Category"
+        isOpen={expandedSections.category}
+        onToggle={() => toggleSection('category')}
+      >
+        <div className="space-y-2.5">
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-[#73686d] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={catSearch}
+              onChange={(e) => setCatSearch(e.target.value)}
+              placeholder="Find category"
+              className="w-full bg-[#faf8f5] border border-[#e6dfd8] rounded-lg pl-8 pr-2.5 py-1.5 text-xs text-[#1a1618] placeholder:text-[#73686d] focus:outline-none focus:border-[#b90041] focus:bg-white transition-colors"
+            />
           </div>
-        )}
-      </div>
 
-      {/* 2. Gender Filter */}
-      <div className="space-y-2.5 pb-4 border-b border-slate-100 dark:border-slate-800">
-        <button
-          type="button"
-          onClick={() => toggleSection('gender')}
-          className="w-full flex items-center justify-between font-bold text-xs text-slate-900 dark:text-white cursor-pointer"
-        >
-          <span>Gender</span>
-          <span className="material-symbols-outlined text-sm">
-            {expandedSections.gender ? 'expand_less' : 'expand_more'}
-          </span>
-        </button>
-
-        {expandedSections.gender && (
-          <div className="grid grid-cols-2 gap-1.5 pt-1">
-            {GENDER_OPTIONS.map((g) => {
-              const isActive = filters.gender === g;
-              return (
-                <button
-                  key={g}
-                  type="button"
-                  onClick={() => onFilterChange('gender', isActive ? null : g)}
-                  className={`py-1.5 px-3 rounded-xl border text-[11px] font-bold transition-all cursor-pointer ${
-                    isActive
-                      ? 'border-[#9f0038] bg-rose-50 dark:bg-rose-950/40 text-[#9f0038] shadow-2xs'
-                      : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:border-slate-300'
-                  }`}
-                >
-                  {g}
-                </button>
-              );
-            })}
-          </div>
-        )}
-      </div>
-
-      {/* 3. Price Range Filter */}
-      <div className="space-y-2.5 pb-4 border-b border-slate-100 dark:border-slate-800">
-        <button
-          type="button"
-          onClick={() => toggleSection('price')}
-          className="w-full flex items-center justify-between font-bold text-xs text-slate-900 dark:text-white cursor-pointer"
-        >
-          <span>Price</span>
-          <span className="material-symbols-outlined text-sm">
-            {expandedSections.price ? 'expand_less' : 'expand_more'}
-          </span>
-        </button>
-
-        {expandedSections.price && (
-          <div className="space-y-1.5 pt-1">
-            {PRICE_RANGES.map((r) => {
-              const isChecked = filters.priceRange?.label === r.label;
+          <div className="space-y-1.5 max-h-52 overflow-y-auto pr-1">
+            {filteredCategories.map((cat) => {
+              const isChecked = filters.categories?.includes(cat);
               return (
                 <label
-                  key={r.label}
-                  className="flex items-center gap-2 cursor-pointer hover:text-slate-950 dark:hover:text-white py-0.5"
+                  key={cat}
+                  className="flex items-center gap-2.5 cursor-pointer py-0.5 group"
                 >
                   <input
-                    type="radio"
-                    name="priceRange"
-                    checked={isChecked}
-                    onChange={() => onFilterChange('priceRange', isChecked ? null : r)}
-                    className="text-[#9f0038] focus:ring-[#9f0038] cursor-pointer"
+                    type="checkbox"
+                    checked={Boolean(isChecked)}
+                    onChange={() => {
+                      const next = isChecked
+                        ? filters.categories.filter((c) => c !== cat)
+                        : [...(filters.categories || []), cat];
+                      onFilterChange('categories', next);
+                    }}
+                    className="w-3.5 h-3.5 rounded border-[#cfc5bc] accent-[#b90041] cursor-pointer"
                   />
-                  <span className={`text-[11.5px] ${isChecked ? 'font-bold text-[#9f0038]' : 'text-slate-600 dark:text-slate-300'}`}>
-                    {r.label}
-                  </span>
-                </label>
-              );
-            })}
-          </div>
-        )}
-      </div>
-
-      {/* 4. Rating Filter */}
-      <div className="space-y-2.5 pb-4 border-b border-slate-100 dark:border-slate-800">
-        <button
-          type="button"
-          onClick={() => toggleSection('rating')}
-          className="w-full flex items-center justify-between font-bold text-xs text-slate-900 dark:text-white cursor-pointer"
-        >
-          <span>Rating</span>
-          <span className="material-symbols-outlined text-sm">
-            {expandedSections.rating ? 'expand_less' : 'expand_more'}
-          </span>
-        </button>
-
-        {expandedSections.rating && (
-          <div className="space-y-1.5 pt-1">
-            {RATING_OPTIONS.map((opt) => {
-              const isChecked = filters.minRating === opt.min;
-              return (
-                <label
-                  key={opt.label}
-                  className="flex items-center gap-2 cursor-pointer hover:text-slate-950 dark:hover:text-white py-0.5"
-                >
-                  <input
-                    type="radio"
-                    name="ratingFilter"
-                    checked={isChecked}
-                    onChange={() => onFilterChange('minRating', isChecked ? null : opt.min)}
-                    className="text-[#9f0038] focus:ring-[#9f0038] cursor-pointer"
-                  />
-                  <span className={`text-[11.5px] flex items-center gap-1 ${isChecked ? 'font-bold text-emerald-700' : 'text-slate-600 dark:text-slate-300'}`}>
-                    <span className="text-amber-500">★</span> {opt.label}
-                  </span>
-                </label>
-              );
-            })}
-          </div>
-        )}
-      </div>
-
-      {/* 5. Color Swatches */}
-      <div className="space-y-2.5 pb-4 border-b border-slate-100 dark:border-slate-800">
-        <button
-          type="button"
-          onClick={() => toggleSection('color')}
-          className="w-full flex items-center justify-between font-bold text-xs text-slate-900 dark:text-white cursor-pointer"
-        >
-          <span>Color</span>
-          <span className="material-symbols-outlined text-sm">
-            {expandedSections.color ? 'expand_less' : 'expand_more'}
-          </span>
-        </button>
-
-        {expandedSections.color && (
-          <div className="flex flex-wrap gap-2 pt-1">
-            {COLOR_OPTIONS.map((col) => {
-              const isSelected = filters.colors?.includes(col.name);
-              return (
-                <button
-                  key={col.name}
-                  type="button"
-                  onClick={() => {
-                    const next = isSelected
-                      ? filters.colors.filter((c) => c !== col.name)
-                      : [...(filters.colors || []), col.name];
-                    onFilterChange('colors', next);
-                  }}
-                  className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-semibold transition-all cursor-pointer ${
-                    isSelected
-                      ? 'border-[#9f0038] bg-rose-50 text-[#9f0038]'
-                      : 'border-slate-200 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300'
-                  }`}
-                >
                   <span
-                    className={`w-3 h-3 rounded-full ${col.border ? 'border border-slate-300' : ''}`}
-                    style={{ backgroundColor: col.hex }}
-                  />
-                  <span>{col.name}</span>
-                </button>
-              );
-            })}
-          </div>
-        )}
-      </div>
-
-      {/* 6. Size Filter */}
-      <div className="space-y-2.5 pb-4 border-b border-slate-100 dark:border-slate-800">
-        <button
-          type="button"
-          onClick={() => toggleSection('size')}
-          className="w-full flex items-center justify-between font-bold text-xs text-slate-900 dark:text-white cursor-pointer"
-        >
-          <span>Size</span>
-          <span className="material-symbols-outlined text-sm">
-            {expandedSections.size ? 'expand_less' : 'expand_more'}
-          </span>
-        </button>
-
-        {expandedSections.size && (
-          <div className="space-y-2 pt-1">
-            {(!filters.categories?.length || filters.categories.some((c) => c.toLowerCase() === 'footwear')) && (
-              <div>
-                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
-                  Footwear (UK/IND)
-                </span>
-                <div className="flex flex-wrap gap-1.5">
-                  {FOOTWEAR_SIZES.map((sz) => {
-                    const isSelected = filters.sizes?.includes(sz);
-                    return (
-                      <button
-                        key={sz}
-                        type="button"
-                        onClick={() => {
-                          const next = isSelected
-                            ? filters.sizes.filter((s) => s !== sz)
-                            : [...(filters.sizes || []), sz];
-                          onFilterChange('sizes', next);
-                        }}
-                        className={`px-2.5 h-8 rounded-xl border text-[10.5px] font-bold flex items-center justify-center transition-all cursor-pointer ${
-                          isSelected
-                            ? 'border-[#9f0038] bg-[#9f0038] text-white'
-                            : 'border-slate-200 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300'
-                        }`}
-                      >
-                        {sz}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            {(!filters.categories?.length || !filters.categories.every((c) => c.toLowerCase() === 'footwear')) && (
-              <div>
-                {filters.categories?.some((c) => c.toLowerCase() === 'footwear') && (
-                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1 pt-1">
-                    Clothing Sizes
-                  </span>
-                )}
-                <div className="flex flex-wrap gap-1.5">
-                  {APPAREL_SIZES.map((sz) => {
-                    const isSelected = filters.sizes?.includes(sz);
-                    return (
-                      <button
-                        key={sz}
-                        type="button"
-                        onClick={() => {
-                          const next = isSelected
-                            ? filters.sizes.filter((s) => s !== sz)
-                            : [...(filters.sizes || []), sz];
-                          onFilterChange('sizes', next);
-                        }}
-                        className={`w-10 h-8 rounded-xl border text-[11px] font-bold flex items-center justify-center transition-all cursor-pointer ${
-                          isSelected
-                            ? 'border-[#9f0038] bg-[#9f0038] text-white'
-                            : 'border-slate-200 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300'
-                        }`}
-                      >
-                        {sz}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-      </div>
-
-      {/* 7. Discount Filter */}
-      <div className="space-y-2.5 pb-4 border-b border-slate-100 dark:border-slate-800">
-        <button
-          type="button"
-          onClick={() => toggleSection('discount')}
-          className="w-full flex items-center justify-between font-bold text-xs text-slate-900 dark:text-white cursor-pointer"
-        >
-          <span>Discount</span>
-          <span className="material-symbols-outlined text-sm">
-            {expandedSections.discount ? 'expand_less' : 'expand_more'}
-          </span>
-        </button>
-
-        {expandedSections.discount && (
-          <div className="space-y-1.5 pt-1">
-            {DISCOUNT_OPTIONS.map((disc) => {
-              const isChecked = filters.minDiscount === disc.min;
-              return (
-                <label
-                  key={disc.label}
-                  className="flex items-center gap-2 cursor-pointer hover:text-slate-950 dark:hover:text-white py-0.5"
-                >
-                  <input
-                    type="radio"
-                    name="discountFilter"
-                    checked={isChecked}
-                    onChange={() => onFilterChange('minDiscount', isChecked ? null : disc.min)}
-                    className="text-[#9f0038] focus:ring-[#9f0038] cursor-pointer"
-                  />
-                  <span className={`text-[11.5px] ${isChecked ? 'font-bold text-[#9f0038]' : 'text-slate-600 dark:text-slate-300'}`}>
-                    {disc.label}
+                    className={`text-xs truncate transition-colors ${
+                      isChecked
+                        ? 'font-semibold text-[#b90041]'
+                        : 'text-[#5e5559] group-hover:text-[#1a1618]'
+                    }`}
+                  >
+                    {cat}
                   </span>
                 </label>
               );
             })}
           </div>
-        )}
-      </div>
 
-      {/* 8. Meesho Mall Verified Badge Filter */}
-      <div className="pt-1">
-        <label className="flex items-center justify-between p-2.5 rounded-xl border border-sky-200/80 bg-sky-50/50 dark:bg-sky-950/20 cursor-pointer">
-          <div className="flex items-center gap-2">
-            <span className="text-[10px] font-black bg-sky-600 text-white px-2 py-0.5 rounded-sm uppercase tracking-wide">
-              Mall
-            </span>
-            <span className="text-xs font-bold text-sky-900 dark:text-sky-300">
-              Verified Mall Only
-            </span>
-          </div>
+          {FILTER_CATEGORIES.length > 8 && !catSearch && (
+            <button
+              type="button"
+              onClick={() => setShowAllCats(!showAllCats)}
+              className="text-[#b90041] hover:underline text-[11px] font-semibold cursor-pointer pt-0.5"
+            >
+              {showAllCats ? 'Show fewer categories' : `Show all ${FILTER_CATEGORIES.length} categories`}
+            </button>
+          )}
+        </div>
+      </FilterAccordion>
+
+      {/* 2. Gender */}
+      <FilterAccordion
+        title="Gender"
+        isOpen={expandedSections.gender}
+        onToggle={() => toggleSection('gender')}
+      >
+        <div className="grid grid-cols-2 gap-1.5">
+          {GENDER_OPTIONS.map((g) => {
+            const isActive = filters.gender === g;
+            return (
+              <button
+                key={g}
+                type="button"
+                onClick={() => onFilterChange('gender', isActive ? null : g)}
+                className={`py-1.5 px-3 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
+                  isActive
+                    ? 'border-[#b90041] bg-[#fdf1f5] text-[#b90041]'
+                    : 'border-[#e6dfd8] bg-[#faf8f5] text-[#5e5559] hover:border-[#cfc5bc] hover:text-[#1a1618]'
+                }`}
+              >
+                {g}
+              </button>
+            );
+          })}
+        </div>
+      </FilterAccordion>
+
+      {/* 3. Price Range */}
+      <FilterAccordion
+        title="Price"
+        isOpen={expandedSections.price}
+        onToggle={() => toggleSection('price')}
+      >
+        <div className="space-y-1.5">
+          {PRICE_RANGES.map((r) => {
+            const isChecked = filters.priceRange?.label === r.label;
+            return (
+              <label
+                key={r.label}
+                className="flex items-center gap-2.5 cursor-pointer py-0.5 group"
+              >
+                <input
+                  type="radio"
+                  name="priceRange"
+                  checked={Boolean(isChecked)}
+                  onChange={() => onFilterChange('priceRange', isChecked ? null : r)}
+                  className="w-3.5 h-3.5 accent-[#b90041] cursor-pointer"
+                />
+                <span
+                  className={`text-xs tabular-nums ${
+                    isChecked
+                      ? 'font-semibold text-[#b90041]'
+                      : 'text-[#5e5559] group-hover:text-[#1a1618]'
+                  }`}
+                >
+                  {r.label}
+                </span>
+              </label>
+            );
+          })}
+        </div>
+      </FilterAccordion>
+
+      {/* 4. Rating */}
+      <FilterAccordion
+        title="Rating"
+        isOpen={expandedSections.rating}
+        onToggle={() => toggleSection('rating')}
+      >
+        <div className="space-y-1.5">
+          {RATING_OPTIONS.map((opt) => {
+            const isChecked = filters.minRating === opt.min;
+            return (
+              <label
+                key={opt.label}
+                className="flex items-center gap-2.5 cursor-pointer py-0.5 group"
+              >
+                <input
+                  type="radio"
+                  name="ratingFilter"
+                  checked={Boolean(isChecked)}
+                  onChange={() => onFilterChange('minRating', isChecked ? null : opt.min)}
+                  className="w-3.5 h-3.5 accent-[#b90041] cursor-pointer"
+                />
+                <span
+                  className={`text-xs tabular-nums flex items-center gap-1 ${
+                    isChecked
+                      ? 'font-semibold text-[#0b6e4f]'
+                      : 'text-[#5e5559] group-hover:text-[#1a1618]'
+                  }`}
+                >
+                  <span className="text-[#0b6e4f]" aria-hidden="true">★</span>
+                  <span>{opt.label}</span>
+                </span>
+              </label>
+            );
+          })}
+        </div>
+      </FilterAccordion>
+
+      {/* 5. Color */}
+      <FilterAccordion
+        title="Color"
+        isOpen={expandedSections.color}
+        onToggle={() => toggleSection('color')}
+      >
+        <div className="flex flex-wrap gap-1.5">
+          {COLOR_OPTIONS.map((col) => {
+            const isSelected = filters.colors?.includes(col.name);
+            return (
+              <button
+                key={col.name}
+                type="button"
+                onClick={() => {
+                  const next = isSelected
+                    ? filters.colors.filter((c) => c !== col.name)
+                    : [...(filters.colors || []), col.name];
+                  onFilterChange('colors', next);
+                }}
+                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-medium transition-colors cursor-pointer ${
+                  isSelected
+                    ? 'border-[#b90041] bg-[#fdf1f5] text-[#b90041] font-semibold'
+                    : 'border-[#e6dfd8] bg-white text-[#5e5559] hover:border-[#cfc5bc]'
+                }`}
+              >
+                <span
+                  className={`w-2.5 h-2.5 rounded-full ${col.border ? 'border border-[#cfc5bc]' : ''}`}
+                  style={{ backgroundColor: col.hex }}
+                />
+                <span>{col.name}</span>
+              </button>
+            );
+          })}
+        </div>
+      </FilterAccordion>
+
+      {/* 6. Size */}
+      <FilterAccordion
+        title="Size"
+        isOpen={expandedSections.size}
+        onToggle={() => toggleSection('size')}
+      >
+        <div className="space-y-3">
+          {(!filters.categories?.length || filters.categories.some((c) => c.toLowerCase() === 'footwear')) && (
+            <div>
+              <span className="text-[10px] font-bold text-[#73686d] uppercase tracking-wider block mb-1.5">
+                Footwear (UK / IND)
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {FOOTWEAR_SIZES.map((sz) => {
+                  const isSelected = filters.sizes?.includes(sz);
+                  return (
+                    <button
+                      key={sz}
+                      type="button"
+                      onClick={() => {
+                        const next = isSelected
+                          ? filters.sizes.filter((s) => s !== sz)
+                          : [...(filters.sizes || []), sz];
+                        onFilterChange('sizes', next);
+                      }}
+                      className={`px-2.5 h-8 rounded-lg border text-[11px] font-semibold tabular-nums flex items-center justify-center transition-colors cursor-pointer ${
+                        isSelected
+                          ? 'border-[#1a1618] bg-[#1a1618] text-white'
+                          : 'border-[#e6dfd8] bg-white text-[#5e5559] hover:border-[#cfc5bc]'
+                      }`}
+                    >
+                      {sz}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {(!filters.categories?.length || !filters.categories.every((c) => c.toLowerCase() === 'footwear')) && (
+            <div>
+              <span className="text-[10px] font-bold text-[#73686d] uppercase tracking-wider block mb-1.5">
+                Apparel
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {APPAREL_SIZES.map((sz) => {
+                  const isSelected = filters.sizes?.includes(sz);
+                  return (
+                    <button
+                      key={sz}
+                      type="button"
+                      onClick={() => {
+                        const next = isSelected
+                          ? filters.sizes.filter((s) => s !== sz)
+                          : [...(filters.sizes || []), sz];
+                        onFilterChange('sizes', next);
+                      }}
+                      className={`min-w-[40px] px-2.5 h-8 rounded-lg border text-[11px] font-semibold flex items-center justify-center transition-colors cursor-pointer ${
+                        isSelected
+                          ? 'border-[#1a1618] bg-[#1a1618] text-white'
+                          : 'border-[#e6dfd8] bg-white text-[#5e5559] hover:border-[#cfc5bc]'
+                      }`}
+                    >
+                      {sz}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+      </FilterAccordion>
+
+      {/* 7. Discount */}
+      <FilterAccordion
+        title="Discount"
+        isOpen={expandedSections.discount}
+        onToggle={() => toggleSection('discount')}
+      >
+        <div className="space-y-1.5">
+          {DISCOUNT_OPTIONS.map((disc) => {
+            const isChecked = filters.minDiscount === disc.min;
+            return (
+              <label
+                key={disc.label}
+                className="flex items-center gap-2.5 cursor-pointer py-0.5 group"
+              >
+                <input
+                  type="radio"
+                  name="discountFilter"
+                  checked={Boolean(isChecked)}
+                  onChange={() => onFilterChange('minDiscount', isChecked ? null : disc.min)}
+                  className="w-3.5 h-3.5 accent-[#b90041] cursor-pointer"
+                />
+                <span
+                  className={`text-xs ${
+                    isChecked
+                      ? 'font-semibold text-[#b90041]'
+                      : 'text-[#5e5559] group-hover:text-[#1a1618]'
+                  }`}
+                >
+                  {disc.label}
+                </span>
+              </label>
+            );
+          })}
+        </div>
+      </FilterAccordion>
+
+      {/* 8. Verified Mall Toggle */}
+      <div className="py-4">
+        <label className="flex items-center justify-between gap-2 p-2.5 rounded-lg border border-[#e6dfd8] bg-[#faf8f5] hover:border-[#cfc5bc] transition-colors cursor-pointer">
+          <span className="flex items-center gap-2 text-xs font-semibold text-[#1a1618]">
+            <ShieldCheck className="w-4 h-4 text-[#0b6e4f] shrink-0" strokeWidth={2} />
+            <span>Verified Mall Only</span>
+          </span>
           <input
             type="checkbox"
-            checked={!!filters.mallOnly}
+            checked={Boolean(filters.mallOnly)}
             onChange={(e) => onFilterChange('mallOnly', e.target.checked)}
-            className="rounded border-sky-400 text-sky-600 focus:ring-sky-500 cursor-pointer"
+            className="w-4 h-4 rounded border-[#cfc5bc] accent-[#0b6e4f] cursor-pointer"
           />
         </label>
       </div>
     </div>
   );
 
-  // Desktop inline view
   return (
     <>
-      <div className="hidden md:block w-64 lg:w-72 shrink-0">{content}</div>
+      <aside className="hidden md:block w-60 lg:w-64 shrink-0 md:sticky md:top-24">
+        {content}
+      </aside>
 
       {/* Mobile Slide-Over Drawer */}
       {isOpen && (
-        <div className="fixed inset-0 z-50 md:hidden flex">
+        <div className="fixed inset-0 z-50 md:hidden flex" role="dialog" aria-modal="true" aria-label="Product filters">
           <div
             onClick={onClose}
-            className="fixed inset-0 bg-black/50 backdrop-blur-xs animate-in fade-in"
+            className="fixed inset-0 bg-[#1a1518]/55 backdrop-blur-[2px]"
           />
-          <div className="relative w-4/5 max-w-xs bg-white dark:bg-slate-900 h-full p-4 overflow-y-auto z-10 shadow-2xl animate-in slide-in-from-left">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-3">
-              <span className="font-black text-sm text-slate-900 dark:text-white">Filters</span>
+          <div className="relative w-[84%] max-w-xs bg-[#faf8f5] h-full flex flex-col z-10 shadow-2xl">
+            <div className="flex items-center justify-between px-4 py-3.5 bg-white border-b border-[#e6dfd8]">
+              <span className="font-headline font-bold text-base text-[#1a1618]">Filters</span>
               <button
                 type="button"
                 onClick={onClose}
-                className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-600 text-sm font-bold"
+                aria-label="Close filters"
+                className="w-8 h-8 rounded-full bg-[#f3efe9] hover:bg-[#e6dfd8] flex items-center justify-center text-[#1a1618] cursor-pointer"
               >
-                ✕
+                <X className="w-4 h-4" />
               </button>
             </div>
-            {content}
+            <div className="p-3 overflow-y-auto flex-1">{content}</div>
+            <div className="p-3 bg-white border-t border-[#e6dfd8]">
+              <button
+                type="button"
+                onClick={onClose}
+                className="w-full py-2.5 rounded-xl bg-[#b90041] hover:bg-[#940034] text-white text-xs font-bold tracking-wide cursor-pointer"
+              >
+                Show {totalCount.toLocaleString()} Products
+              </button>
+            </div>
           </div>
         </div>
       )}

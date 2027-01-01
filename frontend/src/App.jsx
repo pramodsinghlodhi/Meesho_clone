@@ -5,6 +5,12 @@ import { BrowserRouter, StaticRouter, Routes, Route, useNavigate, useLocation, N
 import ProtectedRoute from './components/ProtectedRoute';
 import ErrorBoundary from './components/common/ErrorBoundary';
 import { recordAffiliateClick } from './services/affiliateAuthService';
+import { MOBILE_APPS } from './config/mobileAppsConfig';
+import {
+  getActiveMobileAppTarget,
+  resolveInitialMobileRedirect,
+  shouldShowFloatingNavigator,
+} from './utils/mobileAppShell';
 
 // Reseller & Fintech Pages (Shruti Branch)
 import HomeUserReseller from './pages/Reseller Earnings & Wallets/HomeUserReseller';
@@ -256,7 +262,7 @@ function FloatingNavigator() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="bg-gray-950/95 backdrop-blur-xl text-white p-4 sm:p-6 rounded-t-[2rem] sm:rounded-3xl shadow-2xl border-t-2 sm:border-2 border-[#b90041] max-w-full sm:max-w-2xl w-full max-h-[88vh] flex flex-col animate-in slide-in-from-bottom sm:zoom-in-95 duration-200"
+            className="bg-gray-950/95 backdrop-blur-xl text-white p-4 sm:p-6 rounded-t-[2rem] sm:rounded-3xl shadow-2xl border border-gray-800 ring-1 ring-white/10 max-w-full sm:max-w-2xl w-full max-h-[88vh] flex flex-col animate-in slide-in-from-bottom sm:zoom-in-95 duration-200"
           >
             {/* Header */}
             <div className="flex items-center justify-between pb-3 mb-3 border-b border-gray-800">
@@ -456,6 +462,47 @@ function FloatingNavigator() {
 function AppRoutes() {
   const navigate = useNavigate();
   const location = useLocation();
+  const mobileAppTarget = getActiveMobileAppTarget(import.meta.env);
+  const showFloatingNav = shouldShowFloatingNavigator(
+    import.meta.env,
+    typeof window !== 'undefined' ? window : null,
+  );
+  const mobileStartPath = mobileAppTarget ? MOBILE_APPS[mobileAppTarget]?.startPath : null;
+
+  React.useEffect(() => {
+    const redirectPath = resolveInitialMobileRedirect({
+      appTarget: mobileAppTarget,
+      pathname: location.pathname,
+    });
+    if (redirectPath) {
+      navigate(redirectPath, { replace: true });
+    }
+  }, [mobileAppTarget, location.pathname, navigate]);
+
+  React.useEffect(() => {
+    if (typeof window === 'undefined' || !window.Capacitor?.isNativePlatform?.()) return;
+    let listenerHandle = null;
+    let mounted = true;
+    import('@capacitor/app')
+      .then(({ App: CapacitorApp }) =>
+        CapacitorApp.addListener('backButton', ({ canGoBack }) => {
+          if (!mounted) return;
+          if (canGoBack && window.location.pathname !== (mobileStartPath || '/')) {
+            navigate(-1);
+          } else {
+            CapacitorApp.exitApp();
+          }
+        }),
+      )
+      .then((handle) => {
+        listenerHandle = handle;
+      })
+      .catch(() => {});
+    return () => {
+      mounted = false;
+      listenerHandle?.remove?.();
+    };
+  }, [mobileStartPath, navigate]);
 
   // Real-time Referral & Affiliate Link Attribution Engine
   React.useEffect(() => {
@@ -723,7 +770,7 @@ function AppRoutes() {
 
   return (
     <div className="relative min-h-screen bg-[#f8f9fb] w-full max-w-full overflow-x-hidden">
-      <FloatingNavigator />
+      {showFloatingNav && <FloatingNavigator />}
 
       <ErrorBoundary resetKey={`${location.pathname}${location.search}`}>
       <Suspense fallback={<div role="status" className="p-6">Loading…</div>}>
@@ -834,7 +881,16 @@ function AppRoutes() {
         <Route path="/messenger" element={<Navigate to="/support" replace />} />
         <Route path="/conversation" element={<Navigate to="/support" replace />} />
         <Route path="/notifications" element={<NotificationCenter />} />
-        <Route path="/" element={<HomeUserCustomer />} />
+        <Route
+          path="/"
+          element={
+            mobileStartPath && mobileStartPath !== '/' ? (
+              <Navigate to={mobileStartPath} replace />
+            ) : (
+              <HomeUserCustomer />
+            )
+          }
+        />
         <Route path="/login" element={<LoginSignup />} />
         <Route path="/logout" element={<LogoutPage />} />
         
@@ -1214,7 +1270,7 @@ function AppRoutes() {
         <Route path="/become-a-supplier" element={<Navigate to="/become-supplier" replace />} />
 
         {/* Fallback Catch-all Route to prevent blank screens on unknown paths */}
-        <Route path="*" element={<Navigate to="/user-home" replace />} />
+        <Route path="*" element={<Navigate to={mobileStartPath || '/user-home'} replace />} />
       </Routes>
       </Suspense>
       </ErrorBoundary>

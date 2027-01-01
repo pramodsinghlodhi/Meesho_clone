@@ -9,15 +9,25 @@ const rateScript = `
   return count
 `;
 
+const CAPACITOR_EXACT_ORIGINS = new Set([
+  'capacitor://localhost',
+  'https://localhost',
+  'http://localhost',
+]);
+
 export function createOriginCheck(env = process.env) {
   const origins = new Set(
     [env.ALLOWED_ORIGINS, env.CLIENT_URL, env.FRONTEND_URL].flatMap((value) =>
       (value || '').split(',').map((origin) => origin.trim().replace(/\/+$/, '')).filter(Boolean)
     )
   );
+  const allowCapacitor = env.ALLOW_CAPACITOR_ORIGINS !== 'false';
 
   return (origin) => {
     if (!origin || origins.has(origin)) return true;
+    if (allowCapacitor && CAPACITOR_EXACT_ORIGINS.has(origin.trim().replace(/\/+$/, '').toLowerCase())) {
+      return true;
+    }
     return env.NODE_ENV !== 'production' && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
   };
 }
@@ -51,7 +61,7 @@ function classifyRequest(path) {
   const route = path.toLowerCase().replace(/^\/api(?:\/v1)?(?=\/|$)/, '');
   if (/^\/logistics\/public\/track(?:\/|$)/.test(route)) return 'tracking';
   if (/\/otp(?:\/|$)|[-_]otp(?:\/|$)|\/rider\/shipments\/[^/]+\/deliver$|\/shipments\/[^/]+\/pod$/.test(route)) return 'otp';
-  if (/^\/payment(?:\/|$)|\/razorpay(?:\/|$)/.test(route)) return 'payment';
+  if (/^\/payment(?:\/|$)|\/razorpay(?:\/|$)|\/public\/shops\/[^/]+\/(?:checkout|create-payment-order)(?:\/|$)/.test(route)) return 'payment';
   if (/(?:\/|-)auth(?:\/|$)|\/(?:login|register)(?:\/|$)/.test(route)) return 'auth';
   return 'api';
 }

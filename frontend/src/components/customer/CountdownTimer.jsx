@@ -1,26 +1,25 @@
 import { useState, useEffect } from 'react';
+import { Clock } from 'lucide-react';
 
 /**
- * Dynamic Flash Deal Countdown Timer (Exact Meesho Pattern)
- * 
- * - Shows countdown in format: ⏳ 03h : 51m : 28s
- * - Uses real-time epoch so timers do not reset arbitrarily on browser refresh.
- * - Auto-expires: When timer reaches 00h : 00m : 00s, it automatically hides (returns null),
- *   returning the product card to its clean normal state.
+ * Dynamic Flash Deal Countdown Timer
+ *
+ * - Shows countdown in clean tabular format: 03h : 51m : 28s
+ * - Uses real-time epoch so timers remain consistent across refreshes.
+ * - Auto-expires: hides itself cleanly once remaining time reaches zero.
  */
-export default function CountdownTimer({ 
+export default function CountdownTimer({
   productId,
-  initialHours = 4, 
-  initialMinutes = 31, 
-  initialSeconds = 22, 
+  initialHours = 4,
+  initialMinutes = 31,
+  initialSeconds = 22,
   className = '',
-  onExpire
+  onExpire,
 }) {
   const calculateRemainingSeconds = () => {
     const now = Date.now();
     const fourHoursMs = 4 * 60 * 60 * 1000;
-    
-    // Stable per-product hash so each product has its own consistent deadline
+
     let offset = 0;
     if (productId) {
       let hash = 0;
@@ -28,7 +27,7 @@ export default function CountdownTimer({
         hash = (hash << 5) - hash + productId.charCodeAt(i);
         hash |= 0;
       }
-      offset = Math.abs(hash) % (90 * 60 * 1000); // up to 90 min variation
+      offset = Math.abs(hash) % (90 * 60 * 1000);
     }
 
     const currentEpochBlock = Math.floor(now / fourHoursMs);
@@ -55,7 +54,6 @@ export default function CountdownTimer({
     return () => clearInterval(timer);
   }, [onExpire]);
 
-  // Deal expired: automatically hide timer badge so product looks completely clean
   if (timeLeft <= 0) {
     return null;
   }
@@ -65,9 +63,14 @@ export default function CountdownTimer({
   const seconds = String(timeLeft % 60).padStart(2, '0');
 
   return (
-    <div className={`inline-flex items-center gap-1 font-mono text-[10px] sm:text-[11px] font-black text-rose-600 bg-rose-50/90 dark:bg-rose-950/70 border border-rose-200 dark:border-rose-900/60 px-2 py-0.5 rounded-md shadow-2xs ${className}`}>
-      <span className="animate-pulse">⏳</span>
-      <span>{hours}h : {minutes}m : {seconds}s</span>
+    <div
+      className={`inline-flex items-center gap-1.5 tabular-nums text-[10.5px] font-semibold text-[#920033] bg-[#fdf1f5] border border-[#f3c8d6] px-2 py-0.5 rounded-md ${className}`}
+      aria-label={`Deal ends in ${hours} hours ${minutes} minutes ${seconds} seconds`}
+    >
+      <Clock className="w-3 h-3 text-[#b90041] shrink-0" strokeWidth={2.2} />
+      <span>
+        {hours}h : {minutes}m : {seconds}s
+      </span>
     </div>
   );
 }

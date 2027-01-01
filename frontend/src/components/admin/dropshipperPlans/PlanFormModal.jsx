@@ -8,6 +8,9 @@ const INITIAL_FORM = {
   billingCycle: 'MONTHLY',
   maxProducts: '100',
   withdrawalCommissionPct: '',
+  allowSubdomain: true,
+  allowCustomDomain: false,
+  customDomainExtraFee: '0',
   isActive: true,
 };
 
@@ -24,6 +27,13 @@ const getInitialForm = (initialData) => {
       initialData.withdrawalCommissionPct === undefined
         ? ''
         : String(initialData.withdrawalCommissionPct),
+    allowSubdomain: initialData.allowSubdomain !== false,
+    allowCustomDomain: Boolean(initialData.allowCustomDomain),
+    customDomainExtraFee:
+      initialData.customDomainExtraFee === null ||
+      initialData.customDomainExtraFee === undefined
+        ? '0'
+        : String(initialData.customDomainExtraFee),
     isActive: initialData.isActive !== false,
   };
 };
@@ -74,6 +84,12 @@ export default function PlanFormModal({
         nextErrors.withdrawalCommissionPct = 'Commission override must be between 0% and 50%';
       }
     }
+    if (formData.allowCustomDomain) {
+      const feeNum = Number(formData.customDomainExtraFee);
+      if (formData.customDomainExtraFee === '' || Number.isNaN(feeNum) || feeNum < 0) {
+        nextErrors.customDomainExtraFee = 'Enter a valid extra fee (0 or more)';
+      }
+    }
     setErrors(nextErrors);
     return Object.keys(nextErrors).length === 0;
   };
@@ -92,6 +108,11 @@ export default function PlanFormModal({
         formData.withdrawalCommissionPct === ''
           ? null
           : Number(formData.withdrawalCommissionPct),
+      allowSubdomain: Boolean(formData.allowSubdomain),
+      allowCustomDomain: Boolean(formData.allowCustomDomain),
+      customDomainExtraFee: formData.allowCustomDomain
+        ? Number(formData.customDomainExtraFee || 0)
+        : 0,
       isActive: Boolean(formData.isActive),
     });
   };
@@ -105,12 +126,12 @@ export default function PlanFormModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-in fade-in duration-150"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm overflow-y-auto no-scrollbar animate-in fade-in duration-150"
       onClick={(e) => {
         if (e.target === e.currentTarget && !isSubmitting) onClose();
       }}
     >
-      <div className="bg-white rounded-2xl border border-gray-100 shadow-2xl w-full max-w-lg overflow-hidden">
+      <div className="bg-white rounded-2xl border border-gray-100 shadow-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto no-scrollbar">
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100 bg-gray-50/60">
           <div className="flex items-center gap-3">
@@ -251,6 +272,67 @@ export default function PlanFormModal({
                 <p className="text-[11px] text-gray-400 mt-1">
                   Leave blank to use Global Default ({globalCommissionPct}%)
                 </p>
+              )}
+            </div>
+          </div>
+
+          {/* Domain Support Controls */}
+          <div className="p-3.5 rounded-xl border border-gray-200 bg-gray-50/50 space-y-3">
+            <span className="block text-xs font-bold text-gray-800">Domain Support</span>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="flex items-center gap-2.5 p-2.5 rounded-lg bg-white border border-gray-200 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={formData.allowSubdomain}
+                  onChange={(e) => handleChange('allowSubdomain', e.target.checked)}
+                  className="w-4 h-4 accent-[#b7004d] rounded cursor-pointer"
+                />
+                <div>
+                  <span className="block text-xs font-semibold text-gray-800">Allow Subdomain</span>
+                  <span className="block text-[10px] text-gray-500">/shop/:slug URL</span>
+                </div>
+              </label>
+
+              <label className="flex items-center gap-2.5 p-2.5 rounded-lg bg-white border border-gray-200 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={formData.allowCustomDomain}
+                  onChange={(e) => handleChange('allowCustomDomain', e.target.checked)}
+                  className="w-4 h-4 accent-[#b7004d] rounded cursor-pointer"
+                />
+                <div>
+                  <span className="block text-xs font-semibold text-gray-800">Allow Custom Domain</span>
+                  <span className="block text-[10px] text-gray-500">Connect own domain</span>
+                </div>
+              </label>
+            </div>
+
+            <div
+              className={`transition-opacity ${
+                formData.allowCustomDomain ? 'opacity-100' : 'opacity-50 pointer-events-none'
+              }`}
+            >
+              <label className="block text-xs font-semibold text-gray-700 mb-1">
+                Custom Domain Extra Fee (₹)
+              </label>
+              <input
+                type="number"
+                min="0"
+                step="1"
+                disabled={!formData.allowCustomDomain}
+                value={formData.customDomainExtraFee}
+                onChange={(e) => handleChange('customDomainExtraFee', e.target.value)}
+                placeholder="0"
+                className={`w-full px-3.5 py-2 text-sm rounded-xl border bg-white focus:outline-none focus:ring-2 focus:ring-[#b7004d]/20 focus:border-[#b7004d] transition-colors ${
+                  errors.customDomainExtraFee
+                    ? 'border-rose-300 bg-rose-50/30'
+                    : formData.allowCustomDomain
+                    ? 'border-pink-200 bg-pink-50/20'
+                    : 'border-gray-200'
+                }`}
+              />
+              {errors.customDomainExtraFee && (
+                <p className="text-xs text-rose-600 mt-1">{errors.customDomainExtraFee}</p>
               )}
             </div>
           </div>

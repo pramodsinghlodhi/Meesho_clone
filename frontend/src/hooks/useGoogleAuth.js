@@ -98,10 +98,20 @@ export const useGoogleAuth = (role = 'USER', customRedirect = null) => {
 
     } catch (err) {
       console.error('Google Auth failed:', err);
+      const isCapacitorWebView = typeof window !== 'undefined' && Boolean(window.Capacitor?.isNativePlatform?.());
       if (err.code === 'auth/popup-closed-by-user') {
         setError('Login cancelled by user.');
-      } else if (err.code === 'auth/popup-blocked') {
-        setError('Google popup was blocked by browser. Please allow popups.');
+      } else if (
+        isCapacitorWebView ||
+        err.code === 'auth/popup-blocked' ||
+        err.code === 'auth/operation-not-supported-in-this-environment'
+      ) {
+        const msg = isCapacitorWebView
+          ? 'Google popup sign-in is restricted inside the mobile app. Please use Email & Password or Phone OTP.'
+          : 'Google popup was blocked by browser. Please allow popups.';
+        setError(msg);
+        toast.error(msg);
+        return { success: false, error: err };
       } else {
         setError(err.message || 'Google authentication failed.');
       }

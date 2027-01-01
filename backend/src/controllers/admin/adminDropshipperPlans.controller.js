@@ -78,6 +78,9 @@ export const createPlan = async (req, res) => {
       durationDays,
       maxProducts,
       withdrawalCommissionPct,
+      allowSubdomain = true,
+      allowCustomDomain = false,
+      customDomainExtraFee = 0,
       isActive = true,
       displayOrder = 1,
     } = req.body || {};
@@ -122,6 +125,17 @@ export const createPlan = async (req, res) => {
 
     const parsedOrder = Number.isInteger(Number(displayOrder)) && Number(displayOrder) >= 0 ? Number(displayOrder) : 1;
 
+    const parsedCustomDomainExtraFee =
+      customDomainExtraFee !== undefined && customDomainExtraFee !== null && customDomainExtraFee !== ''
+        ? parseFiniteNonNegative(customDomainExtraFee)
+        : 0;
+    if (Number.isNaN(parsedCustomDomainExtraFee)) {
+      return res.status(400).json({
+        success: false,
+        message: 'customDomainExtraFee must be a finite non-negative number',
+      });
+    }
+
     const plan = await prisma.dropshipperPlan.create({
       data: {
         name: cleanName,
@@ -131,6 +145,9 @@ export const createPlan = async (req, res) => {
         durationDays: parsedDuration,
         maxProducts: parsedMaxProducts,
         withdrawalCommissionPct: parsedCommission,
+        allowSubdomain: Boolean(allowSubdomain),
+        allowCustomDomain: Boolean(allowCustomDomain),
+        customDomainExtraFee: Math.round(parsedCustomDomainExtraFee * 100) / 100,
         isActive: Boolean(isActive),
         displayOrder: parsedOrder,
       },
@@ -212,6 +229,19 @@ export const updatePlan = async (req, res) => {
         });
       }
       data.withdrawalCommissionPct = parsedCommission;
+    }
+
+    if (body.allowSubdomain !== undefined) data.allowSubdomain = Boolean(body.allowSubdomain);
+    if (body.allowCustomDomain !== undefined) data.allowCustomDomain = Boolean(body.allowCustomDomain);
+    if (body.customDomainExtraFee !== undefined) {
+      const parsedFee = parseFiniteNonNegative(body.customDomainExtraFee);
+      if (Number.isNaN(parsedFee)) {
+        return res.status(400).json({
+          success: false,
+          message: 'customDomainExtraFee must be a finite non-negative number',
+        });
+      }
+      data.customDomainExtraFee = Math.round(parsedFee * 100) / 100;
     }
 
     if (body.isActive !== undefined) data.isActive = Boolean(body.isActive);

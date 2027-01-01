@@ -12,6 +12,10 @@ import {
   CheckSquare,
   Square,
   ShieldCheck,
+  MapPin,
+  Navigation,
+  Sparkles,
+  Search,
 } from 'lucide-react';
 import ShipmentStatusBadge from './ShipmentStatusBadge';
 import { logisticsApi } from '../../../services/logisticsApiService';
@@ -55,6 +59,15 @@ export default function RunsheetsRidersTab({
   const [drsRiderId, setDrsRiderId] = useState('');
   const [selectedShipIds, setSelectedShipIds] = useState([]);
   const [creatingDrs, setCreatingDrs] = useState(false);
+
+  // Nearby Online Drivers (1-5 km Radius + Pincode Match) state
+  const [nearbyPincode, setNearbyPincode] = useState('');
+  const [nearbyRadiusKm, setNearbyRadiusKm] = useState(5);
+  const [nearbyRiders, setNearbyRiders] = useState([]);
+  const [nearbySearched, setNearbySearched] = useState(false);
+  const [nearbyResultRadius, setNearbyResultRadius] = useState(5);
+  const [loadingNearby, setLoadingNearby] = useState(false);
+  const [autoAssigning, setAutoAssigning] = useState(false);
 
   const approvedRiders = riders.filter((r) => r.kycStatus === 'APPROVED');
   const assignableShipments = shipments.filter((s) =>
@@ -148,6 +161,66 @@ export default function RunsheetsRidersTab({
       toast.error(err.response?.data?.message || 'Runsheet creation failed');
     } finally {
       setCreatingDrs(false);
+    }
+  };
+
+  const handleFindNearbyRiders = async () => {
+    const wId = drsWarehouseId || warehouses[0]?.id;
+    if (!wId) {
+      toast.error('Please select a Dispatch Hub first.');
+      return;
+    }
+    try {
+      setLoadingNearby(true);
+      const res = await logisticsApi.getNearbyRiders({
+        warehouseId: wId,
+        pincode: nearbyPincode.trim() || undefined,
+        radiusKm: Number(nearbyRadiusKm),
+      });
+      if (res.success) {
+        setNearbyRiders(res.riders || []);
+        setNearbyResultRadius(res.radiusKm || Number(nearbyRadiusKm));
+        setNearbySearched(true);
+        if (!res.riders || res.riders.length === 0) {
+          toast.info('No nearby online approved drivers found for the selected criteria.');
+        } else {
+          toast.success(`Found ${res.riders.length} nearby online driver(s).`);
+        }
+      }
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to find nearby drivers');
+    } finally {
+      setLoadingNearby(false);
+    }
+  };
+
+  const handleAutoAssignRunsheet = async () => {
+    const wId = drsWarehouseId || warehouses[0]?.id;
+    if (!wId || selectedShipIds.length === 0) {
+      toast.error('Select a Dispatch Hub and at least one Parcel to auto-assign.');
+      return;
+    }
+    try {
+      setAutoAssigning(true);
+      const res = await logisticsApi.autoAssignRunsheet({
+        warehouseId: wId,
+        shipmentIds: selectedShipIds,
+        pincode: nearbyPincode.trim() || undefined,
+        radiusKm: Number(nearbyRadiusKm),
+      });
+      if (res.success) {
+        const driverName = res.assignedRider?.name || res.runsheet?.rider?.profile?.fullName || 'nearest driver';
+        toast.success(`Auto-assigned ${selectedShipIds.length} parcel(s) to ${driverName}!`);
+        setSelectedShipIds([]);
+        onRefresh?.();
+        if (nearbySearched) {
+          handleFindNearbyRiders();
+        }
+      }
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Auto-assign failed');
+    } finally {
+      setAutoAssigning(false);
     }
   };
 
@@ -358,6 +431,126 @@ export default function RunsheetsRidersTab({
                 </div>
               </div>
 
+              {/* Nearby Online Drivers (1-5 km Radius & Pincode Match) */}
+              <div className="p-3.5 rounded-2xl bg-emerald-50/40 border border-emerald-200/80 space-y-3">
+                <div className="flex items-center justify-between flex-wrap gap-2">
+                  <div className="text-xs font-extrabold text-gray-800 flex items-center gap-1.5">
+                    <MapPin className="w-3.5 h-3.5 text-emerald-600" />
+                    Nearby Online Drivers (1–5 km Radius & Pincode Match)
+                  </div>
+                  {nearbySearched && (
+                    <span className="text-[11px] font-semibold text-emerald-700">
+                      {nearbyRiders.length} online driver(s)
+                    </span>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <Input
+                    placeholder="Destination Pincode (optional)"
+                    value={nearbyPincode}
+                    onChange={(e) => setNearbyPincode(e.target.value)}
+                    maxLength={10}
+                    className="h-8 text-xs bg-white rounded-xl"
+                  />
+                  <select
+                    value={nearbyRadiusKm}
+                    onChange={(e) => setNearbyRadiusKm(Number(e.target.value))}
+                    className="h-8 text-xs border border-gray-300 rounded-xl px-2.5 bg-white"
+                  >
+                    <option value={1}>Radius: 1 km</option>
+                    <option value={2}>Radius: 2 km</option>
+                    <option value={3}>Radius: 3 km</option>
+                    <option value={5}>Radius: 5 km</option>
+                  </select>
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={handleFindNearbyRiders}
+                    disabled={loadingNearby}
+                    className="h-8 rounded-xl text-xs bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5"
+                  >
+                    <Search className="w-3.5 h-3.5" />
+                    {loadingNearby ? 'Searching...' : 'Find Nearby Drivers'}
+                  </Button>
+                </div>
+
+                {nearbySearched && (
+                  <div className="border border-emerald-200/70 rounded-xl bg-white overflow-x-auto max-h-56 overflow-y-auto">
+                    {nearbyRiders.length === 0 ? (
+                      <p className="p-4 text-center text-xs text-gray-400">
+                        No online KYC-approved drivers found near this hub.
+                      </p>
+                    ) : (
+                      <table className="w-full text-left border-collapse text-xs">
+                        <thead>
+                          <tr className="bg-gray-50 border-b border-gray-100 text-[10px] font-bold text-gray-500 uppercase">
+                            <th className="p-2.5">Driver</th>
+                            <th className="p-2.5">Vehicle</th>
+                            <th className="p-2.5">Distance & Match</th>
+                            <th className="p-2.5">Stops</th>
+                            <th className="p-2.5 text-right">Action</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-gray-100">
+                          {nearbyRiders.map((nr) => {
+                            const isSelected = drsRiderId === nr.id;
+                            return (
+                              <tr key={nr.id} className={isSelected ? 'bg-indigo-50/50' : 'hover:bg-gray-50/70'}>
+                                <td className="p-2.5">
+                                  <div className="font-bold text-gray-900">{nr.name}</div>
+                                  <div className="text-[11px] text-gray-500">{nr.phone || '—'}</div>
+                                </td>
+                                <td className="p-2.5 text-[11px] text-gray-700">
+                                  <span className="font-semibold">{nr.vehicleType}</span> • {nr.vehicleNumber || '—'}
+                                </td>
+                                <td className="p-2.5">
+                                  <div className="flex flex-wrap items-center gap-1">
+                                    <span className="font-bold text-gray-800 flex items-center gap-0.5">
+                                      <Navigation className="w-3 h-3 text-gray-400" />
+                                      {nr.distanceKm !== null && nr.distanceKm !== undefined ? `${nr.distanceKm} km` : 'GPS N/A'}
+                                    </span>
+                                    {nr.withinRadius && (
+                                      <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700">
+                                        Within {nearbyResultRadius}km
+                                      </span>
+                                    )}
+                                    {nr.pincodeMatch && (
+                                      <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-700">
+                                        Pincode Match
+                                      </span>
+                                    )}
+                                  </div>
+                                </td>
+                                <td className="p-2.5 text-[11px] font-semibold text-gray-700">
+                                  {nr.activeStopsCount ?? 0}
+                                </td>
+                                <td className="p-2.5 text-right">
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant={isSelected ? 'default' : 'outline'}
+                                    onClick={() => {
+                                      setDrsRiderId(nr.id);
+                                      toast.success(`Selected ${nr.name} for runsheet`);
+                                    }}
+                                    className={`h-7 px-2.5 text-[11px] rounded-lg ${
+                                      isSelected ? 'bg-indigo-600 text-white' : 'border-gray-300 text-gray-700'
+                                    }`}
+                                  >
+                                    {isSelected ? 'Selected' : 'Select'}
+                                  </Button>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    )}
+                  </div>
+                )}
+              </div>
+
               <div className="border border-gray-200 rounded-2xl max-h-60 overflow-y-auto divide-y divide-gray-100">
                 {assignableShipments.length === 0 ? (
                   <p className="p-6 text-center text-xs text-gray-400">
@@ -387,13 +580,24 @@ export default function RunsheetsRidersTab({
                 )}
               </div>
 
-              <Button
-                type="submit"
-                disabled={creatingDrs || approvedRiders.length === 0 || selectedShipIds.length === 0}
-                className="w-full h-9 rounded-xl text-xs bg-indigo-600 hover:bg-indigo-700 text-white"
-              >
-                {creatingDrs ? 'Assigning & Generating OTPs...' : `Assign ${selectedShipIds.length} Parcel(s) & Start Runsheet`}
-              </Button>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <Button
+                  type="submit"
+                  disabled={creatingDrs || approvedRiders.length === 0 || selectedShipIds.length === 0}
+                  className="w-full h-9 rounded-xl text-xs bg-indigo-600 hover:bg-indigo-700 text-white"
+                >
+                  {creatingDrs ? 'Assigning & Generating OTPs...' : `Assign ${selectedShipIds.length} Parcel(s) & Start Runsheet`}
+                </Button>
+                <Button
+                  type="button"
+                  onClick={handleAutoAssignRunsheet}
+                  disabled={autoAssigning || selectedShipIds.length === 0}
+                  className="w-full h-9 rounded-xl text-xs bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  {autoAssigning ? 'Auto-Assigning...' : '1-Click Auto-Assign Nearest Driver'}
+                </Button>
+              </div>
             </form>
           </CardContent>
         </Card>

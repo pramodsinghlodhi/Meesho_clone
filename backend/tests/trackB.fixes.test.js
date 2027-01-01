@@ -150,6 +150,12 @@ test('pushBulkDropshipperOrders computes baseWholesale * qty without ReferenceEr
       findFirst: async () => ({ id: 'kyc_1', userId: 'drop_1', type: 'DROPSHIPPER', status: 'APPROVED' }),
     },
     $transaction: async (run) => run(prisma),
+    logisticsRateCard: {
+      findMany: async () => [],
+    },
+    logisticsWarehouse: {
+      findFirst: async () => null,
+    },
     product: {
       updateMany: async () => ({ count: 1 }),
       findFirst: async () => ({ id: 'prod_1', title: 'Wholesale Shirt', price: 150, images: ['https://example.com/1.jpg'] }),

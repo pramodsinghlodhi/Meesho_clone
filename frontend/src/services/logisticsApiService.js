@@ -30,6 +30,7 @@ export const logisticsApi = {
   // Shipments
   getShipments: (params) => request('get', '/shipments', { params }),
   getShipmentById: (id) => request('get', `/shipments/${id}`),
+  lookupShipmentByBarcode: (code) => request('get', `/shipments/by-barcode/${encodeURIComponent(code)}`),
   createShipment: (payload) => request('post', '/shipments', { data: payload }),
   updateShipmentStatus: (id, payload) => request('patch', `/shipments/${id}/status`, { data: payload }),
   submitPod: (id, payload) => request('post', `/shipments/${id}/pod`, { data: payload }),
@@ -108,10 +109,12 @@ export const logisticsApi = {
 
   // Hub Manager: Rider Fleet & Delivery Runsheets (DRS) + EOD Cash Settlement
   getRiders: (params) => request('get', '/riders', { params }),
+  getNearbyRiders: (params) => request('get', '/riders/nearby', { params }),
   createRider: (payload) => request('post', '/riders', { data: payload }),
   reviewRiderKyc: (id, payload) => request('patch', `/riders/${id}/kyc`, { data: payload }),
   getRunsheets: (params) => request('get', '/runsheets', { params }),
   createRunsheet: (payload) => request('post', '/runsheets', { data: payload }),
+  autoAssignRunsheet: (payload) => request('post', '/runsheets/auto-assign', { data: payload }),
   settleRunsheet: (id, payload) => request('post', `/runsheets/${id}/settle`, { data: payload }),
 
   // Courier Boy / Rider App Operations

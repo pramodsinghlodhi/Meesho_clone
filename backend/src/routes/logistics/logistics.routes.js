@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { verifyFirebaseAuth, authorizeLogisticsRole } from '../../middlewares/firebaseAuth.middleware.js';
 import {
   getShipments,
+  lookupShipmentByBarcode,
   getShipmentById,
   createShipment,
   updateShipmentStatus,
@@ -64,6 +65,8 @@ import {
   createRunsheetController,
   listRunsheetsController,
   settleRunsheetController,
+  getNearbyRiders,
+  autoAssignNearestDriver,
   getMyRiderDashboard,
   toggleRiderShift,
   deliverParcelWithOtpController,
@@ -92,12 +95,14 @@ router.post('/portal/login', loginStandalonePortal);
 router.post('/rider/auth/register', selfRegisterRider);
 
 // ── Hub Manager Rider Fleet & KYC Approval ───────────────────────
+router.get('/riders/nearby', authorizeLogisticsRole(...HUB_ROLES), getNearbyRiders);
 router.get('/riders', authorizeLogisticsRole(...HUB_ROLES), listRiders);
 router.post('/riders', authorizeLogisticsRole(...HUB_ROLES), createRiderByManager);
 router.patch('/riders/:id/kyc', authorizeLogisticsRole(...HUB_ROLES), reviewRiderKyc);
 
 // ── Delivery Runsheet (DRS) & End-of-Day Cash Settlement ─────────
 router.get('/runsheets', authorizeLogisticsRole(...HUB_ROLES), listRunsheetsController);
+router.post('/runsheets/auto-assign', authorizeLogisticsRole(...HUB_ROLES), autoAssignNearestDriver);
 router.post('/runsheets', authorizeLogisticsRole(...HUB_ROLES), createRunsheetController);
 router.post('/runsheets/:id/settle', authorizeLogisticsRole(...HUB_ROLES), settleRunsheetController);
 
@@ -119,6 +124,7 @@ router.get('/orders/pending-fulfillment', authorizeLogisticsRole(...HUB_ROLES), 
 
 // ── Shipments Endpoints ──────────────────────────────────────────
 router.get('/shipments', authorizeLogisticsRole(...HUB_ROLES), getShipments);
+router.get('/shipments/by-barcode/:code', authorizeLogisticsRole(...HUB_ROLES), lookupShipmentByBarcode);
 router.get('/shipments/:id/packages', authorizeLogisticsRole(...HUB_ROLES), getShipmentPackagesController);
 router.post('/shipments/:id/split-packages', authorizeLogisticsRole(...HUB_ROLES), splitShipmentPackagesController);
 router.get('/shipments/:id', authorizeLogisticsRole(...HUB_ROLES), getShipmentById);

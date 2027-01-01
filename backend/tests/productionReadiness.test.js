@@ -52,6 +52,9 @@ test('CORS uses exact origins and OTP limits share a quota across API aliases', 
   assert.equal(checkOrigin('https://shop.example.test'), true);
   assert.equal(checkOrigin('https://localhost:3000'), false);
   assert.equal(checkOrigin('https://shop.example.test.invalid'), false);
+  assert.equal(checkOrigin('capacitor://localhost'), true);
+  assert.equal(checkOrigin('https://localhost'), true);
+  assert.equal(checkOrigin('http://localhost'), true);
 
   let now = 0;
   const limiter = createRequestLimiter({ now: () => now });
